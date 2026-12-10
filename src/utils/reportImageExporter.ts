@@ -180,7 +180,7 @@ async function captureViaSvgForeignObject(
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
       <foreignObject width="100%" height="100%">
-        <div xmlns="http://www.w3.org/1999/xhtml" style="background:#ffffff; color:#0f172a; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:12px; margin:0; padding:0; width:${width}px;">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="background:#ffffff; color:#000000; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size:13px; margin:0; padding:0; width:${width}px;">
           ${serialized}
         </div>
       </foreignObject>
@@ -259,6 +259,11 @@ async function captureViaDirectCanvas2D(
     hours: string;
     hasOt: boolean;
     isOutOfTown: boolean;
+    isMultiJobDay?: boolean;
+    jobIndex?: string;
+    jobCount?: string;
+    isDayTotalRow?: boolean;
+    dayTotalLabel?: string;
   }> = [];
 
   let grandTotalStr = '0.00';
@@ -270,6 +275,26 @@ async function captureViaDirectCanvas2D(
     trs.forEach((tr) => {
       const tds = Array.from(tr.querySelectorAll('td'));
       const textContent = tr.textContent || '';
+
+      if (tr.getAttribute('data-day-total-row') === 'true') {
+        const dayDate = tr.getAttribute('data-day-date') || '';
+        const jCount = tr.getAttribute('data-job-count') || '';
+        const dHours = tr.getAttribute('data-day-total-hours') || '';
+        rowsData.push({
+          date: dayDate,
+          startTime: '',
+          stopTime: '',
+          task: '',
+          client: '',
+          hours: dHours ? `${dHours} hrs` : '',
+          hasOt: false,
+          isOutOfTown: false,
+          isDayTotalRow: true,
+          jobCount: jCount,
+          dayTotalLabel: `Day Total (${dayDate} • ${jCount} Jobs):`
+        });
+        return;
+      }
 
       if (textContent.includes('Timesheet Total') || textContent.includes('Total Regular Hours') || textContent.includes('Grand Total')) {
         // Summary rows
@@ -293,9 +318,16 @@ async function captureViaDirectCanvas2D(
       }
 
       const isOutOfTownRow = tr.getAttribute('data-out-of-town') === 'true' || /OUT OF TOWN/i.test(textContent);
+      const isMultiJobDay = tr.getAttribute('data-multi-job-day') === 'true';
+      const jobIndex = tr.getAttribute('data-job-index') || '';
+      const jobCount = tr.getAttribute('data-job-count') || '';
 
       if (tds.length >= 6) {
-        const d = tds[0].textContent?.trim() || '';
+        const rawDate = tds[0].textContent?.trim() || '';
+        const d = rawDate
+          .replace(/Job\s+\d+\s*(?:\/|of)\s*\d+/gi, '')
+          .replace(/↳\s*/g, '')
+          .trim();
         const st = tds[1].textContent?.trim() || '';
         const sp = tds[2].textContent?.trim() || '';
         const tk = tds[3].textContent?.trim() || '';
@@ -312,12 +344,19 @@ async function captureViaDirectCanvas2D(
             client: cl,
             hours: hr.replace('OT', '').trim(),
             hasOt: isOt,
-            isOutOfTown: isOutOfTownRow
+            isOutOfTown: isOutOfTownRow,
+            isMultiJobDay,
+            jobIndex,
+            jobCount
           });
         }
       } else if (tds.length >= 4) {
         // Breakdown layout
-        const d = tds[0].textContent?.trim() || '';
+        const rawDate = tds[0].textContent?.trim() || '';
+        const d = rawDate
+          .replace(/Job\s+\d+\s*(?:\/|of)\s*\d+/gi, '')
+          .replace(/↳\s*/g, '')
+          .trim();
         const tk = (tds[1].textContent?.trim() || '').replace(/\s*OUT OF TOWN\s*/gi, '').trim();
         const iv = tds[2].textContent?.trim() || '';
         const hr = tds[3].textContent?.trim() || '';
@@ -332,7 +371,10 @@ async function captureViaDirectCanvas2D(
             client: 'Job Site',
             hours: hr.replace(/hrs|hours/gi, '').trim(),
             hasOt: isOt,
-            isOutOfTown: isOutOfTownRow
+            isOutOfTown: isOutOfTownRow,
+            isMultiJobDay,
+            jobIndex,
+            jobCount
           });
         }
       }
@@ -340,16 +382,23 @@ async function captureViaDirectCanvas2D(
   }
 
   const outOfTownCount = rowsData.filter(r => r.isOutOfTown).length;
-  const hasOutOfTownBanner = !!element.querySelector('[data-out-of-town-banner="true"]') || outOfTownCount > 0;
+  const ootSummaryEl = element.querySelector('[data-out-of-town-summary="true"]');
+  const hasOutOfTownSummary = !!ootSummaryEl || !!element.querySelector('[data-out-of-town-banner="true"]') || outOfTownCount > 0;
+  const ootSummaryHours = ootSummaryEl?.getAttribute('data-out-of-town-hours') || '';
+  const ootSummaryDates = ootSummaryEl?.getAttribute('data-out-of-town-dates') || '';
+  const ootSummaryOvertimeRaw = ootSummaryEl?.getAttribute('data-out-of-town-overtime-hours') || '';
+  const ootSummaryOvertimeNum = Number(ootSummaryOvertimeRaw);
+  const hasOutOfTownOvertime = hasOutOfTownSummary && !Number.isNaN(ootSummaryOvertimeNum) && ootSummaryOvertimeNum > 0;
 
   const commentsSectionEl = element.querySelector('[data-comments-carryover-section="true"]');
   const carryOverText = commentsSectionEl?.getAttribute('data-carry-over-hours')?.trim() || '';
   const commentsText = commentsSectionEl?.getAttribute('data-report-comments')?.trim() || '';
+  const hasCommentsSection = !!commentsSectionEl && (!!carryOverText || !!commentsText);
 
   // Estimate wrapped comment lines for dynamic height
   const commentLines: string[] = [];
   if (commentsText) {
-    const maxCharsPerLine = 74;
+    const maxCharsPerLine = carryOverText ? 68 : 90;
     commentsText.split(/\r?\n/).forEach((paragraph) => {
       const words = paragraph.trim().split(/\s+/);
       let currentLine = '';
@@ -366,8 +415,9 @@ async function captureViaDirectCanvas2D(
       if (currentLine) commentLines.push(currentLine);
     });
   }
-  const commentsBoxLines = Math.max(2, commentLines.length);
-  const commentsSectionH = 56 + commentsBoxLines * 16 + 22;
+  const commentsBoxLines = Math.max(1, commentLines.length);
+  const commentsSectionH = hasCommentsSection ? (58 + commentsBoxLines * 17 + 22) : 0;
+  const outOfTownSummaryH = hasOutOfTownSummary ? (hasOutOfTownOvertime ? 74 : 62) : 0;
 
   // Ensure up to 14 rows for consistent professional sheet height
   const MIN_ROWS = 14;
@@ -375,14 +425,13 @@ async function captureViaDirectCanvas2D(
 
   // Dynamic canvas height calculation
   const topHeaderH = 110;
-  const outOfTownBannerH = hasOutOfTownBanner ? 38 : 0;
-  const tableHeaderH = 36;
-  const rowH = 30;
-  const totalsH = 74;
-  const cardsH = 90;
+  const tableHeaderH = 38;
+  const rowH = 32;
+  const totalsH = 78;
+  const cardsH = 94;
   const signaturesH = 90;
   const footerH = 45;
-  const height = topHeaderH + outOfTownBannerH + tableHeaderH + totalRowsCount * rowH + totalsH + cardsH + commentsSectionH + signaturesH + footerH + 40;
+  const height = topHeaderH + tableHeaderH + totalRowsCount * rowH + totalsH + cardsH + outOfTownSummaryH + commentsSectionH + signaturesH + footerH + 56;
 
   const canvas = document.createElement('canvas');
   canvas.width = width * 2;
@@ -405,62 +454,37 @@ async function captureViaDirectCanvas2D(
   let curY = 48;
 
   // TITLE
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.font = 'bold 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('JOB TIME SHEET', width / 2, curY);
 
   curY += 36;
 
   // EMPLOYEE & DATE RANGE
-  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = 'bold 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('Employee:', 36, curY);
 
-  ctx.font = 'bold 12px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
-  ctx.fillText(employeeName || '________________________', 106, curY);
-  ctx.strokeStyle = '#475569';
+  ctx.font = 'bold 13.5px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
+  ctx.fillText(employeeName || '________________________', 112, curY);
+  ctx.strokeStyle = '#000000';
   ctx.beginPath();
-  ctx.moveTo(106, curY + 3);
-  ctx.lineTo(340, curY + 3);
+  ctx.moveTo(112, curY + 3);
+  ctx.lineTo(350, curY + 3);
   ctx.stroke();
 
-  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillText('Date Range:', width - 340, curY);
+  ctx.font = 'bold 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('Date Range:', width - 355, curY);
 
-  ctx.font = 'bold 12px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
-  ctx.fillText(dateRange || '________________', width - 260, curY);
+  ctx.font = 'bold 13.5px "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace';
+  ctx.fillText(dateRange || '________________', width - 268, curY);
   ctx.beginPath();
-  ctx.moveTo(width - 260, curY + 3);
+  ctx.moveTo(width - 268, curY + 3);
   ctx.lineTo(width - 36, curY + 3);
   ctx.stroke();
 
   curY += 26;
-
-  // OPTIONAL OUT OF TOWN BANNER (only drawn if Out of Town work is inputted)
-  if (hasOutOfTownBanner) {
-    const tableW = width - 72;
-    ctx.fillStyle = '#f0f9ff';
-    ctx.strokeStyle = '#0369a1';
-    ctx.lineWidth = 1.5;
-    ctx.fillRect(36, curY, tableW, 28);
-    ctx.strokeRect(36, curY, tableW, 28);
-    ctx.lineWidth = 1;
-
-    ctx.fillStyle = '#0369a1';
-    ctx.fillRect(44, curY + 5, 114, 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('OUT OF TOWN WORK', 44 + 57, curY + 17);
-
-    ctx.fillStyle = '#0c4a6e';
-    ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`Includes ${outOfTownCount} Out of Town Shift${outOfTownCount === 1 ? '' : 's'}`, 168, curY + 18);
-
-    curY += 38;
-  }
 
   // TABLE CONFIG
   const tableX = 36;
@@ -481,8 +505,8 @@ async function captureViaDirectCanvas2D(
   ctx.strokeRect(tableX, curY, tableW, tableHeaderH);
 
   // Header labels
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   let curColX = tableX;
   cols.forEach((col, idx) => {
     if (idx > 0) {
@@ -493,10 +517,10 @@ async function captureViaDirectCanvas2D(
     }
     if (col.align === 'center') {
       ctx.textAlign = 'center';
-      ctx.fillText(col.label, curColX + col.w / 2, curY + 22);
+      ctx.fillText(col.label, curColX + col.w / 2, curY + 23);
     } else {
       ctx.textAlign = 'left';
-      ctx.fillText(col.label, curColX + 8, curY + 22);
+      ctx.fillText(col.label, curColX + 8, curY + 23);
     }
     curColX += col.w;
   });
@@ -508,12 +532,37 @@ async function captureViaDirectCanvas2D(
     const row = rowsData[i];
     const isOt = row?.hasOt;
     const isOutOfTown = row?.isOutOfTown;
+    const isMultiJobDay = row?.isMultiJobDay;
+
+    if (row?.isDayTotalRow) {
+      ctx.fillStyle = '#e0e7ff';
+      ctx.fillRect(tableX, curY, tableW, rowH);
+      ctx.strokeStyle = '#475569';
+      ctx.strokeRect(tableX, curY, tableW, rowH);
+      // Indigo left accent bar
+      ctx.fillStyle = '#4338ca';
+      ctx.fillRect(tableX, curY, 4, rowH);
+
+      ctx.fillStyle = '#1e1b4b';
+      ctx.font = 'bold 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(row.dayTotalLabel || `Day Total (${row.date}):`, tableX + tableW - 118, curY + 20);
+
+      ctx.font = 'bold 12.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(row.hours, tableX + tableW - 55, curY + 20);
+
+      curY += rowH;
+      continue;
+    }
 
     // Row background
     if (isOt) {
       ctx.fillStyle = '#fffbeb';
     } else if (isOutOfTown) {
       ctx.fillStyle = '#f0f9ff';
+    } else if (isMultiJobDay) {
+      ctx.fillStyle = '#eef2ff';
     } else if (i % 2 === 1) {
       ctx.fillStyle = '#f8fafc';
     } else {
@@ -522,8 +571,13 @@ async function captureViaDirectCanvas2D(
     ctx.fillRect(tableX, curY, tableW, rowH);
 
     // Row border
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#94a3b8';
     ctx.strokeRect(tableX, curY, tableW, rowH);
+
+    if (isMultiJobDay) {
+      ctx.fillStyle = '#4338ca';
+      ctx.fillRect(tableX, curY, 4, rowH);
+    }
 
     curColX = tableX;
     cols.forEach((col, idx) => {
@@ -535,8 +589,8 @@ async function captureViaDirectCanvas2D(
       }
 
       if (row) {
-        ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-        ctx.fillStyle = isOt ? '#9a3412' : '#0f172a';
+        ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillStyle = isOt ? '#78350f' : '#000000';
 
         let val = '';
         if (idx === 0) val = row.date;
@@ -546,22 +600,40 @@ async function captureViaDirectCanvas2D(
         else if (idx === 4) val = row.client;
         else if (idx === 5) val = row.hours;
 
-        if (col.align === 'center') {
+        if (idx === 0 && isMultiJobDay && row.jobIndex && row.jobCount) {
+          // Date + mini Job X/Y badge
+          ctx.textAlign = 'left';
+          ctx.font = Number(row.jobIndex) > 1 ? '600 11px monospace' : 'bold 11.5px monospace';
+          ctx.fillStyle = Number(row.jobIndex) > 1 ? '#1e293b' : '#000000';
+          ctx.fillText(val, curColX + 8, curY + 20);
+
+          const jBadgeW = 24;
+          const jBadgeX = curColX + col.w - jBadgeW - 4;
+          ctx.fillStyle = '#e0e7ff';
+          ctx.strokeStyle = '#6366f1';
+          ctx.fillRect(jBadgeX, curY + 8, jBadgeW, 15);
+          ctx.strokeRect(jBadgeX, curY + 8, jBadgeW, 15);
+          ctx.fillStyle = '#1e1b4b';
+          ctx.font = 'bold 8.5px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(val, curColX + col.w / 2, curY + 19);
+          ctx.fillText(`${row.jobIndex}/${row.jobCount}`, jBadgeX + jBadgeW / 2, curY + 18.5);
+        } else if (col.align === 'center') {
+          ctx.textAlign = 'center';
+          ctx.font = idx === 5 ? 'bold 13.5px monospace' : '600 12.5px monospace';
+          ctx.fillText(val, curColX + col.w / 2, curY + 20);
           if (idx === 5 && isOt && val) {
             // Draw OT pill
             ctx.fillStyle = '#fef3c7';
-            ctx.strokeStyle = '#fcd34d';
-            ctx.fillRect(curColX + col.w - 32, curY + 6, 24, 16);
-            ctx.strokeRect(curColX + col.w - 32, curY + 6, 24, 16);
-            ctx.fillStyle = '#9a3412';
-            ctx.font = 'bold 9px sans-serif';
-            ctx.fillText('OT', curColX + col.w - 20, curY + 18);
+            ctx.strokeStyle = '#d97706';
+            ctx.fillRect(curColX + col.w - 32, curY + 7, 24, 17);
+            ctx.strokeRect(curColX + col.w - 32, curY + 7, 24, 17);
+            ctx.fillStyle = '#78350f';
+            ctx.font = 'bold 9.5px sans-serif';
+            ctx.fillText('OT', curColX + col.w - 20, curY + 19);
           }
         } else {
           ctx.textAlign = 'left';
-          const reservedBadgeW = idx === 4 && isOutOfTown ? 86 : 0;
+          const reservedBadgeW = idx === 4 && isOutOfTown ? 88 : 0;
           const maxTextW = col.w - 16 - reservedBadgeW;
           let renderText = val;
           if (ctx.measureText(renderText).width > maxTextW) {
@@ -570,19 +642,19 @@ async function captureViaDirectCanvas2D(
             }
             renderText += '...';
           }
-          ctx.fillText(renderText, curColX + 8, curY + 19);
+          ctx.fillText(renderText, curColX + 8, curY + 20);
 
           if (idx === 4 && isOutOfTown) {
-            const badgeW = 78;
+            const badgeW = 80;
             const badgeX = curColX + col.w - badgeW - 6;
             ctx.fillStyle = '#e0f2fe';
-            ctx.strokeStyle = '#0284c7';
-            ctx.fillRect(badgeX, curY + 6, badgeW, 17);
-            ctx.strokeRect(badgeX, curY + 6, badgeW, 17);
-            ctx.fillStyle = '#0c4a6e';
-            ctx.font = 'bold 8.5px sans-serif';
+            ctx.strokeStyle = '#0369a1';
+            ctx.fillRect(badgeX, curY + 7, badgeW, 18);
+            ctx.strokeRect(badgeX, curY + 7, badgeW, 18);
+            ctx.fillStyle = '#082f49';
+            ctx.font = 'bold 9px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('OUT OF TOWN', badgeX + badgeW / 2, curY + 17.5);
+            ctx.fillText('OUT OF TOWN', badgeX + badgeW / 2, curY + 19);
           }
         }
       }
@@ -594,184 +666,262 @@ async function captureViaDirectCanvas2D(
 
   // TOTALS ROW 1
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(tableX, curY, tableW, 36);
-  ctx.strokeStyle = '#475569';
-  ctx.strokeRect(tableX, curY, tableW, 36);
+  ctx.fillRect(tableX, curY, tableW, 38);
+  ctx.strokeStyle = '#334155';
+  ctx.strokeRect(tableX, curY, tableW, 38);
 
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('Timesheet Total', tableX + 12, curY + 22);
+  ctx.fillText('Timesheet Total', tableX + 12, curY + 24);
 
   ctx.textAlign = 'center';
-  ctx.fillText('Total', tableX + tableW - 170, curY + 22);
+  ctx.fillText('Total', tableX + tableW - 170, curY + 24);
 
-  ctx.font = 'bold 13px "SFMono-Regular", Consolas, monospace';
-  ctx.fillText(grandTotalStr, tableX + tableW - 55, curY + 22);
+  ctx.font = 'bold 14.5px "SFMono-Regular", Consolas, monospace';
+  ctx.fillText(grandTotalStr, tableX + tableW - 55, curY + 24);
 
-  curY += 36;
+  curY += 38;
 
   // BREAKDOWN ROW 2
   ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(tableX, curY, tableW, 36);
-  ctx.strokeStyle = '#94a3b8';
-  ctx.strokeRect(tableX, curY, tableW, 36);
+  ctx.fillRect(tableX, curY, tableW, 38);
+  ctx.strokeStyle = '#64748b';
+  ctx.strokeRect(tableX, curY, tableW, 38);
 
-  ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#0f172a';
-  ctx.fillText(`Total Regular Hours: `, tableX + 14, curY + 22);
-  ctx.font = 'bold 11px monospace';
-  ctx.fillText(`${regularHoursStr} hrs`, tableX + 130, curY + 22);
+  ctx.fillStyle = '#000000';
+  ctx.fillText(`Total Regular Hours: `, tableX + 14, curY + 23);
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(`${regularHoursStr} hrs`, tableX + 142, curY + 23);
 
-  ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#9a3412';
-  ctx.fillText(`Total Overtime Hours: `, tableX + 260, curY + 22);
-  ctx.font = 'bold 11px monospace';
-  ctx.fillText(`${overtimeHoursStr} hrs`, tableX + 385, curY + 22);
+  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#78350f';
+  ctx.fillText(`Total Overtime Hours: `, tableX + 265, curY + 23);
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(`${overtimeHoursStr} hrs`, tableX + 402, curY + 23);
 
-  ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#1e3a8a';
-  ctx.fillText(`Grand Total: `, tableX + tableW - 200, curY + 22);
-  ctx.font = 'bold 12px monospace';
-  ctx.fillText(`${grandTotalStr} hrs`, tableX + tableW - 120, curY + 22);
+  ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillStyle = '#172554';
+  ctx.fillText(`Grand Total: `, tableX + tableW - 210, curY + 23);
+  ctx.font = 'bold 13.5px monospace';
+  ctx.fillText(`${grandTotalStr} hrs`, tableX + tableW - 125, curY + 23);
 
-  curY += 50;
+  curY += 52;
 
   // 3 HIGHLIGHT CARDS
   const cardW = (tableW - 24) / 3;
-  const cardH = 68;
+  const cardH = 72;
 
   // Card 1: Regular
   ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#64748b';
   ctx.fillRect(tableX, curY, cardW, cardH);
   ctx.strokeRect(tableX, curY, cardW, cardH);
 
-  ctx.fillStyle = '#64748b';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('TOTAL REGULAR HOURS', tableX + cardW / 2, curY + 22);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText(`${regularHoursStr} hrs`, tableX + cardW / 2, curY + 48);
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('TOTAL REGULAR HOURS', tableX + cardW / 2, curY + 24);
+  ctx.fillStyle = '#000000';
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(`${regularHoursStr} hrs`, tableX + cardW / 2, curY + 52);
 
   // Card 2: Overtime (Amber highlight)
   ctx.fillStyle = '#fffbeb';
-  ctx.strokeStyle = '#f59e0b';
+  ctx.strokeStyle = '#d97706';
   ctx.lineWidth = 1.5;
   ctx.fillRect(tableX + cardW + 12, curY, cardW, cardH);
   ctx.strokeRect(tableX + cardW + 12, curY, cardW, cardH);
   ctx.lineWidth = 1;
 
-  ctx.fillStyle = '#9a3412';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.fillText('TOTAL OVERTIME HOURS', tableX + cardW + 12 + cardW / 2, curY + 22);
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText(`${overtimeHoursStr} hrs`, tableX + cardW + 12 + cardW / 2, curY + 48);
+  ctx.fillStyle = '#78350f';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('TOTAL OVERTIME HOURS', tableX + cardW + 12 + cardW / 2, curY + 24);
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(`${overtimeHoursStr} hrs`, tableX + cardW + 12 + cardW / 2, curY + 52);
 
   // Card 3: Grand Total
   ctx.fillStyle = '#eff6ff';
-  ctx.strokeStyle = '#93c5fd';
+  ctx.strokeStyle = '#60a5fa';
   ctx.fillRect(tableX + (cardW + 12) * 2, curY, cardW, cardH);
   ctx.strokeRect(tableX + (cardW + 12) * 2, curY, cardW, cardH);
 
-  ctx.fillStyle = '#1e3a8a';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.fillText('GRAND TOTAL HOURS', tableX + (cardW + 12) * 2 + cardW / 2, curY + 22);
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText(`${grandTotalStr} hrs`, tableX + (cardW + 12) * 2 + cardW / 2, curY + 48);
+  ctx.fillStyle = '#172554';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('GRAND TOTAL HOURS', tableX + (cardW + 12) * 2 + cardW / 2, curY + 24);
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(`${grandTotalStr} hrs`, tableX + (cardW + 12) * 2 + cardW / 2, curY + 52);
 
-  curY += cardH + 20;
+  curY += cardH;
 
-  // COMMENTS & CARRY OVER HOURS SECTION
-  const secH = 44 + commentsBoxLines * 16;
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 1;
-  ctx.fillRect(tableX, curY, tableW, secH);
-  ctx.strokeRect(tableX, curY, tableW, secH);
+  if (hasOutOfTownSummary) {
+    curY += 16;
+    const ootBoxH = hasOutOfTownOvertime ? 58 : 48;
+    ctx.fillStyle = '#f0f9ff';
+    ctx.strokeStyle = '#0369a1';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(tableX, curY, tableW, ootBoxH);
+    ctx.strokeRect(tableX, curY, tableW, ootBoxH);
+    ctx.lineWidth = 1;
 
-  ctx.fillStyle = '#1e293b';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('COMMENTS & CARRY OVER HOURS', tableX + 12, curY + 18);
+    ctx.fillStyle = '#082f49';
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('OUT OF TOWN WORK CONFIRMATION', tableX + 12, curY + 19);
 
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.beginPath();
-  ctx.moveTo(tableX + 12, curY + 25);
-  ctx.lineTo(tableX + tableW - 12, curY + 25);
-  ctx.stroke();
+    ctx.fillStyle = '#082f49';
+    ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const datesLabel = ootSummaryDates ? `Out-of-town shift dates: ${ootSummaryDates}` : 'Includes Out of Town Work Shifts';
+    ctx.fillText(datesLabel, tableX + 12, curY + 38);
 
-  const carryBoxW = 175;
-  const commentsBoxX = tableX + carryBoxW + 22;
-  const commentsBoxW = tableW - carryBoxW - 34;
-  const innerBoxH = secH - 42;
+    if (hasOutOfTownOvertime) {
+      // Draw separate Out of Town Overtime Total pill on the far right, and Out of Town Total to its left
+      const otPillW = 175;
+      const otPillH = 42;
+      const otPillX = tableX + tableW - otPillW - 10;
+      const otPillY = curY + 8;
 
-  // Carry Over Hours Box
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.fillRect(tableX + 12, curY + 32, carryBoxW, innerBoxH);
-  ctx.strokeRect(tableX + 12, curY + 32, carryBoxW, innerBoxH);
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(otPillX, otPillY, otPillW, otPillH);
+      ctx.strokeRect(otPillX, otPillY, otPillW, otPillH);
+      ctx.lineWidth = 1;
 
-  ctx.fillStyle = '#475569';
-  ctx.font = 'bold 9px sans-serif';
-  ctx.fillText('CARRY OVER HOURS', tableX + 20, curY + 46);
+      ctx.fillStyle = '#78350f';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('OUT OF TOWN OVERTIME TOTAL', otPillX + otPillW - 8, otPillY + 15);
+      ctx.font = 'bold 14.5px monospace';
+      ctx.fillText(`${ootSummaryOvertimeNum.toFixed(2)} hrs`, otPillX + otPillW - 8, otPillY + 34);
 
-  if (carryOverText) {
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 13px monospace';
-    ctx.fillText(carryOverText, tableX + 20, curY + 66);
-  } else {
+      ctx.fillStyle = '#082f49';
+      ctx.font = 'bold 9.5px sans-serif';
+      ctx.fillText('OUT OF TOWN TOTAL', otPillX - 12, curY + 21);
+      ctx.font = 'bold 14px monospace';
+      const rightSummary = ootSummaryHours
+        ? `${ootSummaryHours} hrs (${outOfTownCount} shift${outOfTownCount === 1 ? '' : 's'})`
+        : `${outOfTownCount} shift${outOfTownCount === 1 ? '' : 's'}`;
+      ctx.fillText(rightSummary, otPillX - 12, curY + 41);
+    } else {
+      ctx.fillStyle = '#082f49';
+      ctx.font = 'bold 14px monospace';
+      ctx.textAlign = 'right';
+      const rightSummary = ootSummaryHours
+        ? `${ootSummaryHours} hrs (${outOfTownCount} shift${outOfTownCount === 1 ? '' : 's'})`
+        : `${outOfTownCount} shift${outOfTownCount === 1 ? '' : 's'}`;
+      ctx.fillText(rightSummary, tableX + tableW - 12, curY + 30);
+    }
+
+    curY += ootBoxH;
+  }
+
+  if (hasCommentsSection) {
+    curY += 20;
+
+    // COMMENTS & CARRY OVER HOURS SECTION
+    const secH = 46 + commentsBoxLines * 17;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    ctx.fillRect(tableX, curY, tableW, secH);
+    ctx.strokeRect(tableX, curY, tableW, secH);
+
+    const headerTitle = carryOverText && commentsText
+      ? 'COMMENTS & CARRY OVER HOURS'
+      : carryOverText
+        ? 'CARRY OVER HOURS'
+        : 'COMMENTS';
+
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(headerTitle, tableX + 12, curY + 19);
+
     ctx.strokeStyle = '#94a3b8';
     ctx.beginPath();
-    ctx.moveTo(tableX + 20, curY + 68);
-    ctx.lineTo(tableX + carryBoxW - 18, curY + 68);
+    ctx.moveTo(tableX + 12, curY + 26);
+    ctx.lineTo(tableX + tableW - 12, curY + 26);
     ctx.stroke();
-    ctx.fillStyle = '#475569';
-    ctx.font = '10px monospace';
-    ctx.fillText('hrs', tableX + carryBoxW - 12, curY + 68);
-  }
 
-  // Comments Box
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.fillRect(commentsBoxX, curY + 32, commentsBoxW, innerBoxH);
-  ctx.strokeRect(commentsBoxX, curY + 32, commentsBoxW, innerBoxH);
+    const innerBoxH = secH - 44;
 
-  ctx.fillStyle = '#475569';
-  ctx.font = 'bold 9px sans-serif';
-  ctx.fillText('COMMENTS / NOTES', commentsBoxX + 10, curY + 46);
+    if (carryOverText && commentsText) {
+      const carryBoxW = 180;
+      const commentsBoxX = tableX + carryBoxW + 22;
+      const commentsBoxW = tableW - carryBoxW - 34;
 
-  if (commentLines.length > 0) {
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    commentLines.forEach((line, idx) => {
-      ctx.fillText(line, commentsBoxX + 10, curY + 64 + idx * 16);
-    });
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.fillRect(tableX + 12, curY + 33, carryBoxW, innerBoxH);
+      ctx.strokeRect(tableX + 12, curY + 33, carryBoxW, innerBoxH);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('CARRY OVER HOURS', tableX + 20, curY + 48);
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText(carryOverText, tableX + 20, curY + 70);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.fillRect(commentsBoxX, curY + 33, commentsBoxW, innerBoxH);
+      ctx.strokeRect(commentsBoxX, curY + 33, commentsBoxW, innerBoxH);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('COMMENTS / NOTES', commentsBoxX + 10, curY + 48);
+      ctx.fillStyle = '#000000';
+      ctx.font = '500 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      commentLines.forEach((line, idx) => {
+        ctx.fillText(line, commentsBoxX + 10, curY + 67 + idx * 17);
+      });
+    } else if (carryOverText) {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.fillRect(tableX + 12, curY + 33, tableW - 24, innerBoxH);
+      ctx.strokeRect(tableX + 12, curY + 33, tableW - 24, innerBoxH);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('CARRY OVER HOURS', tableX + 20, curY + 48);
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText(carryOverText, tableX + 20, curY + 70);
+    } else if (commentsText) {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.fillRect(tableX + 12, curY + 33, tableW - 24, innerBoxH);
+      ctx.strokeRect(tableX + 12, curY + 33, tableW - 24, innerBoxH);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('COMMENTS / NOTES', tableX + 20, curY + 48);
+      ctx.fillStyle = '#000000';
+      ctx.font = '500 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      commentLines.forEach((line, idx) => {
+        ctx.fillText(line, tableX + 20, curY + 67 + idx * 17);
+      });
+    }
+
+    curY += secH + 34;
   } else {
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.moveTo(commentsBoxX + 10, curY + 62);
-    ctx.lineTo(commentsBoxX + commentsBoxW - 10, curY + 62);
-    ctx.moveTo(commentsBoxX + 10, curY + 78);
-    ctx.lineTo(commentsBoxX + commentsBoxW - 10, curY + 78);
-    ctx.stroke();
+    curY += 40;
   }
-
-  curY += secH + 34;
 
   // SIGNATURES
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = '#000000';
   ctx.beginPath();
   ctx.moveTo(36, curY);
   ctx.lineTo(260, curY);
   ctx.stroke();
 
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 11px sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.font = 'bold 12.5px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('Employee signature', 36, curY + 16);
+  ctx.fillText('Employee signature', 36, curY + 17);
 
   ctx.beginPath();
   ctx.moveTo(width - 260, curY);
@@ -779,19 +929,19 @@ async function captureViaDirectCanvas2D(
   ctx.stroke();
 
   ctx.textAlign = 'right';
-  ctx.fillText('Approved by signature', width - 36, curY + 16);
+  ctx.fillText('Approved by signature', width - 36, curY + 17);
 
   curY += 40;
 
   // FOOTER
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = '#cbd5e1';
   ctx.beginPath();
   ctx.moveTo(36, curY);
   ctx.lineTo(width - 36, curY);
   ctx.stroke();
 
-  ctx.fillStyle = '#64748b';
-  ctx.font = '10px monospace';
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '11px monospace';
   ctx.textAlign = 'left';
   ctx.fillText('© 2013 www.double-entry-bookkeeping.com', 36, curY + 18);
 

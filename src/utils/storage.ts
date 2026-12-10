@@ -1465,6 +1465,23 @@ export interface PayPeriodGroup {
   entries: TimesheetEntry[];
 }
 
+export function compareTimesheetEntriesEarlierFirst(a: TimesheetEntry, b: TimesheetEntry): number {
+  const dateCmp = (a.date || '').localeCompare(b.date || '');
+  if (dateCmp !== 0) return dateCmp;
+
+  const startDiff = parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime);
+  if (startDiff !== 0) return startDiff;
+
+  const endDiff = parseTimeToMinutes(a.endTime) - parseTimeToMinutes(b.endTime);
+  if (endDiff !== 0) return endDiff;
+
+  const aOt = a.isOvertime ? 1 : 0;
+  const bOt = b.isOvertime ? 1 : 0;
+  if (aOt !== bOt) return aOt - bOt;
+
+  return (a.id || '').localeCompare(b.id || '');
+}
+
 export function getPayPeriodsGrouped(): PayPeriodGroup[] {
   const entries = getTimesheets();
   const enrichedEntries = enrichEntriesWithOvertime(entries);
@@ -1497,7 +1514,7 @@ export function getPayPeriodsGrouped(): PayPeriodGroup[] {
   
   return Object.keys(groups).map(key => {
     const [start, end] = key.split(' to ');
-    const periodEntries = [...groups[key]].sort((a, b) => a.date.localeCompare(b.date));
+    const periodEntries = [...groups[key]].sort(compareTimesheetEntriesEarlierFirst);
     return {
       periodStr: key,
       start,
@@ -1931,8 +1948,8 @@ export function calculateWorkWeekOvertime(
       ? entry.totalHours
       : calculateHoursAndEarnings(entry.startTime, entry.endTime, entry.breakMinutes).totalHours);
 
-    // Identify manually flagged overtime shifts (explicit isOvertime or split overtime portion)
-    const isManualOT = !!entry.isOvertime || (entry.regularHours === 0 && (entry.overtimeHours || 0) > 0);
+    // Identify manually flagged overtime shifts (explicit isOvertime on raw entry or split overtime portion with regularHours === 0)
+    const isManualOT = (entry.regularHours === 0 && (entry.overtimeHours || 0) > 0) || (!!entry.isOvertime && !(typeof entry.regularHours === 'number' && entry.regularHours > 0));
 
     if (isManualOT) {
       // Excluded from auto-threshold calculations to avoid double counting
@@ -2079,7 +2096,7 @@ export function enrichEntriesWithOvertime(entries: TimesheetEntry[], usersList?:
         ? entry.totalHours
         : calculateHoursAndEarnings(entry.startTime, entry.endTime, entry.breakMinutes).totalHours);
 
-      const isManualOT = !!entry.isOvertime || (entry.regularHours === 0 && (entry.overtimeHours || 0) > 0);
+      const isManualOT = (entry.regularHours === 0 && (entry.overtimeHours || 0) > 0) || (!!entry.isOvertime && !(typeof entry.regularHours === 'number' && entry.regularHours > 0));
 
       if (isManualOT) {
         // Manually flagged overtime shift:
@@ -2200,6 +2217,34 @@ export function enrichEntriesWithOvertime(entries: TimesheetEntry[], usersList?:
     }
     return b.startTime.localeCompare(a.startTime);
   });
+}
+
+/**
+ * Returns enriched entries preserving existing regularHours/overtimeHours breakdown
+ * when already calculated (e.g., full-week pay period enrichment), or computes them
+ * via enrichEntriesWithOvertime if any entry lacks the breakdown.
+ */
+export function ensureEntriesWithOvertime(entries: TimesheetEntry[], usersList?: UserAccount[]): EnrichedTimesheetEntry[] {
+  if (!entries || entries.length === 0) return [];
+  const allPrecomputed = entries.every(
+    e => typeof (e as EnrichedTimesheetEntry).regularHours === 'number' &&
+      typeof (e as EnrichedTimesheetEntry).overtimeHours === 'number'
+  );
+  if (allPrecomputed) {
+    return entries.map(e => {
+      const reg = Number((e as EnrichedTimesheetEntry).regularHours) || 0;
+      const ot = Number((e as EnrichedTimesheetEntry).overtimeHours) || 0;
+      const tot = typeof e.totalHours === 'number' ? e.totalHours : Number((reg + ot).toFixed(2));
+      return {
+        ...e,
+        totalHours: tot,
+        regularHours: reg,
+        overtimeHours: ot,
+        earnings: typeof e.earnings === 'number' ? e.earnings : 0,
+      };
+    });
+  }
+  return enrichEntriesWithOvertime(entries, usersList);
 }
 
 
@@ -2627,6 +2672,7 @@ export function addSubmittedTimesheet(
       ? Number(carryOverHours.toFixed(2))
       : undefined;
 
+  const sortedEntries = [...entries].sort(compareTimesheetEntriesEarlierFirst);
   const submissions = getSubmittedTimesheets();
   const newSubmission: SubmittedTimesheet = {
     id: `sub_${username}_${startDate}_${endDate}`,
@@ -2639,7 +2685,7 @@ export function addSubmittedTimesheet(
     overtimeHours,
     submittedAt: new Date().toISOString(),
     status: 'submitted',
-    entries,
+    entries: sortedEntries,
     ...(trimmedComments ? { comments: trimmedComments } : {}),
     ...(validCarryOver !== undefined ? { carryOverHours: validCarryOver } : {})
   };

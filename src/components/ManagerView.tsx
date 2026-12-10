@@ -39,7 +39,9 @@ import {
   syncActiveSessionToFirestore,
   syncTimeOffRequestToFirestore,
   getAuditTrail,
-  safeSetItem
+  safeSetItem,
+  compareTimesheetEntriesEarlierFirst,
+  ensureEntriesWithOvertime
 } from '../utils/storage';
 import { TimesheetEntry, FutureShift, SubmittedTimesheet, AuditRecord } from '../types';
 import { getAlbertaHoliday } from '../utils/albertaHolidays';
@@ -3316,65 +3318,40 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                     carryOverHours={managerReportCarryOver}
                   />
                 ) : (
-                  <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-slate-950 p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black">
+                  <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-black p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black" style={{ color: '#000000' }}>
                 
                 {/* Report Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start border-b-2 border-slate-300 pb-6 mb-6 print-border-slate-300">
+                <div className="flex flex-col md:flex-row justify-between items-start border-b-2 border-slate-400 pb-6 mb-6 print-border-slate-300">
                   <div>
-                    <h1 className="text-2xl font-bold uppercase tracking-tight text-slate-900">Pay Period Timesheet Report</h1>
-                    <p className="text-xs text-slate-500 uppercase tracking-widest font-mono mt-1">SUBMISSION ID: #{selectedManagerPrint.id}</p>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-black" style={{ color: '#000000' }}>Pay Period Timesheet Report</h1>
+                    <p className="text-xs text-slate-900 uppercase tracking-widest font-mono font-bold mt-1" style={{ color: '#0f172a' }}>SUBMISSION ID: #{selectedManagerPrint.id}</p>
                   </div>
-                  <div className="mt-4 md:mt-0 text-left md:text-right text-xs space-y-1">
-                    <p className="text-slate-800 font-bold">Employee Name: <span className="text-slate-950 font-sans font-medium">{
+                  <div className="mt-4 md:mt-0 text-left md:text-right text-[13px] space-y-1 text-black" style={{ color: '#000000' }}>
+                    <p className="text-black font-bold" style={{ color: '#000000' }}>Employee Name: <span className="text-black font-sans font-extrabold" style={{ color: '#000000' }}>{
                       (() => {
                         const u = allUsers.find(userItem => userItem.username === selectedManagerPrint.username);
                         return u ? u.fullName : selectedManagerPrint.username;
                       })()
                     }</span></p>
-                    <p className="text-slate-600 font-mono">Username: @{selectedManagerPrint.username}</p>
-                    <p className="text-slate-600">Period range: <strong className="font-mono">{selectedManagerPrint.startDate} to {selectedManagerPrint.endDate}</strong></p>
-                    <p className="text-slate-600">Verification date: {new Date(selectedManagerPrint.submittedAt).toLocaleDateString()}</p>
+                    <p className="text-slate-900 font-mono font-semibold" style={{ color: '#0f172a' }}>Username: @{selectedManagerPrint.username}</p>
+                    <p className="text-black font-semibold" style={{ color: '#000000' }}>Period range: <strong className="font-mono font-extrabold">{selectedManagerPrint.startDate} to {selectedManagerPrint.endDate}</strong></p>
+                    <p className="text-slate-900 font-semibold" style={{ color: '#0f172a' }}>Verification date: <span className="font-mono font-bold">{new Date(selectedManagerPrint.submittedAt).toLocaleDateString()}</span></p>
                   </div>
                 </div>
 
-                {(selectedManagerPrint.entries || []).some(e => e.isOutOfTown) && (() => {
-                  const ootEntries = (selectedManagerPrint.entries || []).filter(e => e.isOutOfTown);
-                  const ootHours = ootEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
-                  return (
-                    <div
-                      data-out-of-town-banner="true"
-                      className="mb-6 px-4 py-3 rounded-xl border-2 border-sky-700 bg-sky-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sky-950"
-                      style={{ backgroundColor: '#f0f9ff', borderColor: '#0369a1', color: '#0c4a6e' }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="inline-block px-2 py-0.5 rounded bg-sky-700 text-white font-black text-[10px] uppercase tracking-wider shrink-0"
-                          style={{ backgroundColor: '#0369a1', color: '#ffffff' }}
-                        >
-                          OUT OF TOWN WORK
-                        </span>
-                        <span className="font-bold text-xs">Includes Out of Town Work Shifts</span>
-                      </div>
-                      <span className="font-mono font-bold text-xs">
-                        {ootEntries.length} shift{ootEntries.length > 1 ? 's' : ''} • {ootHours.toFixed(2)} hrs
-                      </span>
-                    </div>
-                  );
-                })()}
-
                 {/* Summary Metrics cards */}
                 <div className="grid grid-cols-3 gap-4 mb-6">
-                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-left print-bg-slate-50 print-border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider font-mono">Total Hours</span>
-                    <span className="block text-xl font-bold text-slate-900 mt-1">{selectedManagerPrint.totalHours.toFixed(2)}</span>
+                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-400 text-left print-bg-slate-50 print-border-slate-200">
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider font-mono" style={{ color: '#0f172a' }}>Total Hours</span>
+                    <span className="block text-2xl font-black text-black font-mono mt-1" style={{ color: '#000000' }}>{selectedManagerPrint.totalHours.toFixed(2)}</span>
                   </div>
-                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-left print-bg-slate-50 print-border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider font-mono">Regular Hours</span>
-                    <span className="block text-xl font-bold text-slate-900 mt-1">{selectedManagerPrint.regularHours.toFixed(2)}</span>
+                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-400 text-left print-bg-slate-50 print-border-slate-200">
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider font-mono" style={{ color: '#0f172a' }}>Regular Hours</span>
+                    <span className="block text-2xl font-black text-black font-mono mt-1" style={{ color: '#000000' }}>{selectedManagerPrint.regularHours.toFixed(2)}</span>
                   </div>
-                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-left print-bg-slate-50 print-border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider font-mono">Overtime Hours</span>
-                    <span className="block text-xl font-bold text-slate-900 mt-1">{selectedManagerPrint.overtimeHours.toFixed(2)}</span>
+                  <div className="bg-amber-50 p-4 rounded-xl border-2 border-amber-500 text-left print-bg-slate-50 print-border-slate-200" style={{ backgroundColor: '#fffbeb', borderColor: '#d97706' }}>
+                    <span className="text-[11px] font-extrabold text-amber-950 uppercase tracking-wider font-mono" style={{ color: '#78350f' }}>Overtime Hours</span>
+                    <span className="block text-2xl font-black text-amber-950 font-mono mt-1" style={{ color: '#78350f' }}>{selectedManagerPrint.overtimeHours.toFixed(2)}</span>
                   </div>
                 </div>
 
@@ -3382,60 +3359,96 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[560px] text-left border-collapse">
                     <thead>
-                      <tr className="border-b-2 border-slate-300 font-mono text-slate-500 text-[10px] uppercase tracking-wider print-border-slate-300">
-                        <th className="py-2.5 px-3 font-semibold text-left">Date</th>
-                        <th className="py-2.5 px-3 font-semibold text-left">Project / Task</th>
-                        <th className="py-2.5 px-3 font-semibold text-center">Interval</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Hours</th>
+                      <tr className="border-b-2 border-slate-500 bg-slate-200 font-mono text-black text-xs uppercase tracking-wider print-border-slate-300" style={{ color: '#000000' }}>
+                        <th className="py-2.5 px-3 font-extrabold text-left">Date</th>
+                        <th className="py-2.5 px-3 font-extrabold text-left">Project / Task</th>
+                        <th className="py-2.5 px-3 font-extrabold text-center">Interval</th>
+                        <th className="py-2.5 px-3 font-extrabold text-right">Hours</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 text-slate-800 text-xs">
+                    <tbody className="divide-y divide-slate-300 text-black text-[13px]" style={{ color: '#000000' }}>
                       {(() => {
-                        const groups: Record<string, typeof selectedManagerPrint.entries> = {};
-                        selectedManagerPrint.entries.forEach(entry => {
+                        const enrichedManagerEntries = ensureEntriesWithOvertime(selectedManagerPrint.entries || []);
+                        const groups: Record<string, typeof enrichedManagerEntries> = {};
+                        enrichedManagerEntries.forEach(entry => {
                           if (!groups[entry.date]) groups[entry.date] = [];
                           groups[entry.date].push(entry);
                         });
                         const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
 
                         return sortedDates.flatMap((dateStr) => {
-                          const dayEntries = groups[dateStr];
+                          const dayEntries = [...groups[dateStr]].sort(compareTimesheetEntriesEarlierFirst);
                           const isMultiTask = dayEntries.length > 1;
+                          const jobCount = dayEntries.length;
                           const dayTotal = dayEntries.reduce((sum, e) => sum + e.totalHours, 0);
 
                           const rows = dayEntries.map((entry, idx) => {
                             const isHoliday = getAlbertaHoliday(entry.date);
                             const baseBg = idx % 2 === 1 ? 'bg-slate-50/50 print-bg-slate-50' : 'bg-transparent';
-                            const rowBg = isHoliday ? 'bg-rose-50/40 print-bg-rose-50' : entry.isOutOfTown ? 'bg-sky-50/40' : baseBg;
+                            const rowBg = isHoliday
+                              ? 'bg-rose-50/40 print-bg-rose-50'
+                              : entry.isOutOfTown
+                                ? 'bg-sky-50/40'
+                                : isMultiTask
+                                  ? 'bg-indigo-50/30'
+                                  : baseBg;
+                            const formattedDate = new Date(entry.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
                             return (
-                              <tr key={entry.id || idx} data-out-of-town={entry.isOutOfTown ? 'true' : undefined} className={`${rowBg}`}>
-                                <td className="py-2.5 px-3 font-mono font-medium text-slate-950 text-left">
-                                  <span className="block">{new Date(entry.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+                              <tr
+                                key={entry.id || idx}
+                                data-out-of-town={entry.isOutOfTown ? 'true' : undefined}
+                                data-multi-job-day={isMultiTask ? 'true' : undefined}
+                                data-job-index={isMultiTask ? String(idx + 1) : undefined}
+                                data-job-count={isMultiTask ? String(jobCount) : undefined}
+                                className={`${rowBg} ${isMultiTask && idx === 0 ? 'border-t-2 border-t-slate-500' : ''}`}
+                                style={
+                                  !isHoliday && !entry.isOutOfTown && isMultiTask
+                                    ? { backgroundColor: '#eef2ff' }
+                                    : undefined
+                                }
+                              >
+                                <td
+                                  className={`py-2.5 px-3 font-mono font-bold text-black text-left ${
+                                    isMultiTask ? 'border-l-4 border-l-indigo-700' : ''
+                                  }`}
+                                  style={isMultiTask ? { borderLeftWidth: '4px', borderLeftColor: '#4338ca', color: '#000000' } : { color: '#000000' }}
+                                >
+                                  <span className={`block ${isMultiTask && idx > 0 ? 'text-slate-900 text-xs font-semibold' : 'font-bold text-black'}`} style={{ color: '#000000' }}>
+                                    {isMultiTask && idx > 0 ? `↳ ${formattedDate}` : formattedDate}
+                                  </span>
+                                  {isMultiTask && (
+                                    <span
+                                      className="inline-block mt-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider border border-indigo-500 bg-indigo-100 text-indigo-950"
+                                      style={{ backgroundColor: '#e0e7ff', borderColor: '#6366f1', color: '#1e1b4b' }}
+                                    >
+                                      Job {idx + 1} of {jobCount}
+                                    </span>
+                                  )}
                                   {isHoliday && (
-                                    <span className="inline-block mt-0.5 rounded bg-rose-100 print-bg-rose-100 text-[8px] font-extrabold text-rose-700 px-1.5 py-0.5 uppercase tracking-tight border border-rose-200">
+                                    <span className="inline-block mt-0.5 rounded bg-rose-100 print-bg-rose-100 text-[9px] font-extrabold text-rose-900 px-1.5 py-0.5 uppercase tracking-tight border border-rose-400">
                                       Stat Holiday: {isHoliday}
                                     </span>
                                   )}
                                 </td>
                                 <td className="py-2.5 px-3 text-left">
-                                  <span className="font-semibold text-slate-900 inline-flex items-center gap-2 flex-wrap">
+                                  <span className="font-bold text-black inline-flex items-center gap-2 flex-wrap text-[13px]" style={{ color: '#000000' }}>
                                     <span>{entry.project || 'General Operations'}</span>
                                     {entry.isOutOfTown && (
                                       <span
-                                        className="inline-flex items-center rounded bg-sky-100 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-900 border border-sky-600 uppercase tracking-wider shrink-0"
-                                        style={{ backgroundColor: '#e0f2fe', borderColor: '#0284c7', color: '#0c4a6e' }}
+                                        className="inline-flex items-center rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-950 border border-sky-700 uppercase tracking-wider shrink-0"
+                                        style={{ backgroundColor: '#e0f2fe', borderColor: '#0369a1', color: '#082f49' }}
                                       >
                                         OUT OF TOWN
                                       </span>
                                     )}
                                   </span>
-                                  {entry.notes && <span className="text-[10px] text-slate-500 italic block mt-0.5">{entry.notes}</span>}
+                                  {entry.notes && <span className="text-[11px] text-slate-900 italic block mt-0.5" style={{ color: '#0f172a' }}>{entry.notes}</span>}
                                 </td>
-                                <td className="py-2.5 px-3 text-center font-mono text-slate-600">
+                                <td className="py-2.5 px-3 text-center font-mono font-bold text-black text-[13px]" style={{ color: '#000000' }}>
                                   {entry.startTime} - {entry.endTime}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-950">
-                                  {entry.totalHours.toFixed(2)} {entry.isOvertime && <span className="text-[9px] font-extrabold text-blue-600 uppercase tracking-wider">OT</span>}
+                                <td className="py-2.5 px-3 text-right font-mono font-extrabold text-sm text-black" style={{ color: entry.isOvertime ? '#78350f' : '#000000' }}>
+                                  {entry.totalHours.toFixed(2)} {entry.isOvertime && <span className="text-[10px] font-extrabold text-amber-950 uppercase tracking-wider" style={{ color: '#78350f' }}>OT</span>}
                                 </td>
                               </tr>
                             );
@@ -3443,12 +3456,24 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
 
                           if (isMultiTask) {
                             rows.push(
-                              <tr key={`day-total-${dateStr}`} className="bg-blue-50/70 border-b-2 border-slate-300 font-bold">
-                                <td colSpan={3} className="py-2 px-3 text-right text-slate-700 uppercase tracking-wider text-[10px] font-mono">
-                                  Day Total ({dateStr}):
+                              <tr
+                                key={`day-total-${dateStr}`}
+                                data-day-total-row="true"
+                                data-day-date={dateStr}
+                                data-job-count={String(jobCount)}
+                                data-day-total-hours={Number(dayTotal.toFixed(2)).toFixed(2)}
+                                className="bg-indigo-100/90 border-b-2 border-slate-600 font-extrabold"
+                                style={{ backgroundColor: '#e0e7ff', color: '#1e1b4b' }}
+                              >
+                                <td
+                                  colSpan={3}
+                                  className="py-2 px-3 text-right text-indigo-950 uppercase tracking-wider text-[11px] font-mono border-l-4 border-l-indigo-700"
+                                  style={{ color: '#1e1b4b', borderLeftWidth: '4px', borderLeftColor: '#4338ca' }}
+                                >
+                                  Day Total ({dateStr} • {jobCount} Jobs):
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-blue-700 text-xs font-extrabold">
-                                  Day Total: {Number(dayTotal.toFixed(2))}h
+                                <td className="py-2 px-3 text-right font-mono text-indigo-950 text-[13.5px] font-black" style={{ color: '#1e1b4b' }}>
+                                  {Number(dayTotal.toFixed(2)).toFixed(2)} hrs
                                 </td>
                               </tr>
                             );
@@ -3461,6 +3486,58 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                   </table>
                 </div>
 
+                {(selectedManagerPrint.entries || []).some(e => e.isOutOfTown) && (() => {
+                  const enrichedForOot = ensureEntriesWithOvertime(selectedManagerPrint.entries || []);
+                  const ootEntries = [...enrichedForOot.filter(e => e.isOutOfTown)].sort(compareTimesheetEntriesEarlierFirst);
+                  const ootHours = Number(ootEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0).toFixed(2));
+                  const ootOtHours = Number(ootEntries.reduce((sum, e) => sum + (e.overtimeHours || 0), 0).toFixed(2));
+                  const hasOotOt = ootOtHours > 0;
+                  const ootDates = Array.from(new Set(ootEntries.map(e => e.date))).join(', ');
+                  return (
+                    <div
+                      data-out-of-town-summary="true"
+                      data-out-of-town-hours={ootHours.toFixed(2)}
+                      data-out-of-town-dates={ootDates}
+                      data-out-of-town-overtime-hours={hasOotOt ? ootOtHours.toFixed(2) : undefined}
+                      className="mt-6 mb-4 p-3.5 rounded-xl border-2 border-sky-700 bg-sky-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] print-avoid-break"
+                      style={{ backgroundColor: '#f0f9ff', borderColor: '#0369a1', color: '#082f49' }}
+                    >
+                      <div>
+                        <span className="font-extrabold uppercase tracking-wider block text-[11px]" style={{ color: '#082f49' }}>
+                          Out of Town Work Confirmation
+                        </span>
+                        <span className="font-semibold" style={{ color: '#082f49' }}>
+                          Out-of-town shift dates: <strong className="font-mono font-extrabold">{ootDates}</strong>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                        <div className="text-left sm:text-right">
+                          <span className="block text-[10px] font-extrabold uppercase tracking-wider" style={{ color: '#082f49' }}>
+                            Out of Town Total
+                          </span>
+                          <span className="font-mono font-black text-base" style={{ color: '#082f49' }}>
+                            {ootHours.toFixed(2)} hrs ({ootEntries.length} shift{ootEntries.length > 1 ? 's' : ''})
+                          </span>
+                        </div>
+                        {hasOotOt && (
+                          <div
+                            data-out-of-town-overtime-box="true"
+                            className="px-3 py-1.5 rounded-md border-2 border-amber-600 bg-amber-50 text-left sm:text-right"
+                            style={{ backgroundColor: '#fef3c7', borderColor: '#d97706', color: '#78350f' }}
+                          >
+                            <span className="block text-[10px] font-extrabold uppercase tracking-wider" style={{ color: '#78350f' }}>
+                              Out of Town Overtime Total
+                            </span>
+                            <span className="font-mono font-black text-base" style={{ color: '#78350f' }}>
+                              {ootOtHours.toFixed(2)} hrs
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Comments & Carry Over Hours Section */}
                 <ReportCommentsCarryOverSection
                   comments={managerReportComments}
@@ -3468,23 +3545,23 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                 />
 
                 {/* Signature and Verification lines */}
-                <div className="mt-8 pt-8 border-t border-slate-300 grid grid-cols-2 gap-8 print-border-slate-200 print-avoid-break">
+                <div className="mt-8 pt-8 border-t border-slate-400 grid grid-cols-2 gap-8 print-border-slate-200 print-avoid-break">
                   <div className="text-left">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">Employee Digital Signature</span>
-                    <div className="h-10 border-b border-slate-300 mt-4 flex items-end pb-1 font-serif text-slate-700 italic">
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider font-mono" style={{ color: '#0f172a' }}>Employee Digital Signature</span>
+                    <div className="h-10 border-b border-black mt-4 flex items-end pb-1 font-serif text-black font-semibold italic" style={{ color: '#000000' }}>
                       {(() => {
                         const u = allUsers.find(userItem => userItem.username === selectedManagerPrint.username);
                         return u ? u.fullName : selectedManagerPrint.username;
                       })()}
                     </div>
-                    <span className="text-[9px] text-slate-400 mt-1 block">Digitally verified and sealed on submission</span>
+                    <span className="text-[10px] text-slate-900 font-medium mt-1 block" style={{ color: '#0f172a' }}>Digitally verified and sealed on submission</span>
                   </div>
                   <div className="text-left">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">Manager Approval Authorization</span>
-                    <div className="h-10 border-b border-slate-300 mt-4 flex items-end pb-1 font-serif text-slate-700 italic font-semibold">
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider font-mono" style={{ color: '#0f172a' }}>Manager Approval Authorization</span>
+                    <div className="h-10 border-b border-black mt-4 flex items-end pb-1 font-serif text-black italic font-bold" style={{ color: '#000000' }}>
                       {selectedManagerPrint.status === 'approved' ? currentUser.fullName : ''}
                     </div>
-                    <span className="text-[9px] text-slate-400 mt-1 block uppercase font-mono tracking-widest">
+                    <span className="text-[10px] text-slate-900 font-semibold mt-1 block uppercase font-mono tracking-widest" style={{ color: '#0f172a' }}>
                       Status: {selectedManagerPrint.status}
                     </span>
                   </div>

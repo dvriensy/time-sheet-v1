@@ -38,7 +38,9 @@ import {
   formatMinutesToHHMM,
   getPayPeriodReportMeta,
   savePayPeriodReportMeta,
-  updateSubmittedTimesheetReportMeta
+  updateSubmittedTimesheetReportMeta,
+  compareTimesheetEntriesEarlierFirst,
+  ensureEntriesWithOvertime
 } from '../utils/storage';
 import { db } from '../lib/firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -1492,7 +1494,7 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
 
   const reportHoursSummary = useMemo(() => {
     if (!showPdfPreview) return { total: 0, regular: 0, overtime: 0 };
-    const enriched = enrichEntriesWithOvertime(showPdfPreview.entries);
+    const enriched = ensureEntriesWithOvertime(showPdfPreview.entries);
     let total = 0;
     let regular = 0;
     let overtime = 0;
@@ -2639,9 +2641,9 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                       const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
                       
                       return sortedDates.map(dateStr => {
-                        const dayEntries = groups[dateStr];
+                        const dayEntries = [...groups[dateStr]].sort(compareTimesheetEntriesEarlierFirst);
                         const dayTotalHours = dayEntries.reduce((sum, e) => sum + e.totalHours, 0);
-                        const enrichedDayEntries = enrichEntriesWithOvertime(dayEntries);
+                        const enrichedDayEntries = ensureEntriesWithOvertime(dayEntries);
                         const dayRegHours = enrichedDayEntries.reduce((sum, e) => sum + e.regularHours, 0);
                         const dayOtHours = enrichedDayEntries.reduce((sum, e) => sum + e.overtimeHours, 0);
                         const hasMultipleTasks = dayEntries.length > 1;
@@ -3947,119 +3949,127 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                     carryOverHours={reportCarryOverHours}
                   />
                 ) : (
-                  <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-slate-950 p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black">
+                  <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-black p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black" style={{ color: '#000000' }}>
                 
                 {/* Report Header */}
-                <div className="flex flex-col md:flex-row justify-between items-start border-b-2 border-slate-300 pb-6 mb-6 print-border-slate-300">
+                <div className="flex flex-col md:flex-row justify-between items-start border-b-2 border-slate-400 pb-6 mb-6 print-border-slate-300">
                   <div>
-                    <h1 className="text-2xl font-bold uppercase tracking-tight text-slate-900">Pay Period Timesheet Report</h1>
-                    <p className="text-xs text-slate-500 uppercase tracking-widest font-mono mt-1">INDUSTRY DATA COMPLIANCE ID: #TS-{showPdfPreview.start.replace(/-/g,'')}</p>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-black" style={{ color: '#000000' }}>Pay Period Timesheet Report</h1>
+                    <p className="text-xs text-slate-900 uppercase tracking-widest font-mono font-bold mt-1" style={{ color: '#0f172a' }}>INDUSTRY DATA COMPLIANCE ID: #TS-{showPdfPreview.start.replace(/-/g,'')}</p>
                   </div>
-                  <div className="mt-4 md:mt-0 text-left md:text-right text-xs space-y-1">
+                  <div className="mt-4 md:mt-0 text-left md:text-right text-[13px] space-y-1 text-black" style={{ color: '#000000' }}>
                     <p><strong>Employee:</strong> {getCurrentUser()?.username || 'user'}</p>
-                    <p><strong>Cycle:</strong> {showPdfPreview.start} to {showPdfPreview.end}</p>
-                    <p><strong>Export Date:</strong> {new Date().toLocaleDateString()}</p>
+                    <p><strong>Cycle:</strong> <span className="font-mono font-bold">{showPdfPreview.start} to {showPdfPreview.end}</span></p>
+                    <p><strong>Export Date:</strong> <span className="font-mono font-bold">{new Date().toLocaleDateString()}</span></p>
                   </div>
                 </div>
 
-                {showPdfPreview.entries.some(e => e.isOutOfTown) && (() => {
-                  const ootEntries = showPdfPreview.entries.filter(e => e.isOutOfTown);
-                  const ootHours = ootEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0);
-                  return (
-                    <div
-                      data-out-of-town-banner="true"
-                      className="mb-6 px-4 py-3 rounded-xl border-2 border-sky-700 bg-sky-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sky-950"
-                      style={{ backgroundColor: '#f0f9ff', borderColor: '#0369a1', color: '#0c4a6e' }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="inline-block px-2 py-0.5 rounded bg-sky-700 text-white font-black text-[10px] uppercase tracking-wider shrink-0"
-                          style={{ backgroundColor: '#0369a1', color: '#ffffff' }}
-                        >
-                          OUT OF TOWN WORK
-                        </span>
-                        <span className="font-bold text-xs">Includes Out of Town Work Shifts</span>
-                      </div>
-                      <span className="font-mono font-bold text-xs">
-                        {ootEntries.length} shift{ootEntries.length > 1 ? 's' : ''} • {ootHours.toFixed(2)} hrs
-                      </span>
-                    </div>
-                  );
-                })()}
-
                 {/* Aggregates Summary */}
-                <div className="grid grid-cols-2 gap-4 border border-slate-200 rounded-xl p-4 bg-slate-50 mb-8 print-bg-slate-50 print-border-slate-200">
+                <div className="grid grid-cols-2 gap-4 border border-slate-400 rounded-xl p-4 bg-slate-50 mb-8 print-bg-slate-50 print-border-slate-200">
                   <div>
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Total Period Hours</span>
-                    <span className="text-lg font-bold text-slate-950">{reportHoursSummary.total} hrs</span>
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block" style={{ color: '#0f172a' }}>Total Period Hours</span>
+                    <span className="text-xl font-black text-black font-mono" style={{ color: '#000000' }}>{reportHoursSummary.total} hrs</span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Total Logged Shifts</span>
-                    <span className="text-lg font-bold text-slate-950">{showPdfPreview.entries.length} shifts</span>
+                    <span className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block" style={{ color: '#0f172a' }}>Total Logged Shifts</span>
+                    <span className="text-xl font-black text-black font-mono" style={{ color: '#000000' }}>{showPdfPreview.entries.length} shifts</span>
                   </div>
                 </div>
 
                 {/* Data Table */}
                 <div className="overflow-x-auto mb-6">
-                  <table className="w-full min-w-[540px] text-left border-collapse text-xs table-fixed">
+                  <table className="w-full min-w-[540px] text-left border-collapse text-[13px] table-fixed text-black" style={{ color: '#000000' }}>
                     <thead>
-                      <tr className="border-b border-slate-300 bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider print-bg-slate-100 print-border-slate-300">
+                      <tr className="border-b-2 border-slate-500 bg-slate-200 text-xs font-extrabold text-black uppercase tracking-wider print-bg-slate-100 print-border-slate-300" style={{ color: '#000000' }}>
                         <th className="py-2.5 px-3 w-[18%]">Date</th>
                         <th className="py-2.5 px-3 w-[45%]">Task / Explanation</th>
                         <th className="py-2.5 px-3 w-[25%]">Interval (Break)</th>
                         <th className="py-2.5 px-3 w-[12%] text-right">Hours</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-300">
                       {(() => {
-                        const groups: Record<string, TimesheetEntry[]> = {};
-                        showPdfPreview.entries.forEach(entry => {
+                        const enrichedPeriodEntries = ensureEntriesWithOvertime(showPdfPreview.entries);
+                        const groups: Record<string, typeof enrichedPeriodEntries> = {};
+                        enrichedPeriodEntries.forEach(entry => {
                           if (!groups[entry.date]) groups[entry.date] = [];
                           groups[entry.date].push(entry);
                         });
                         const sortedDates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
 
                         return sortedDates.flatMap(dateStr => {
-                          const dayEntries = groups[dateStr];
+                          const dayEntries = [...groups[dateStr]].sort(compareTimesheetEntriesEarlierFirst);
                           const isMultiTask = dayEntries.length > 1;
+                          const jobCount = dayEntries.length;
                           const dayTotal = dayEntries.reduce((sum, e) => sum + e.totalHours, 0);
 
-                          const rows = dayEntries.map(entry => (
+                          const rows = dayEntries.map((entry, idx) => (
                             <tr
                               key={entry.id}
                               data-out-of-town={entry.isOutOfTown ? 'true' : undefined}
-                              className={`align-top hover:bg-slate-50/50 ${entry.isOutOfTown ? 'bg-sky-50/40' : ''}`}
+                              data-multi-job-day={isMultiTask ? 'true' : undefined}
+                              data-job-index={isMultiTask ? String(idx + 1) : undefined}
+                              data-job-count={isMultiTask ? String(jobCount) : undefined}
+                              className={`align-top hover:bg-slate-50/50 ${
+                                entry.isOutOfTown
+                                  ? 'bg-sky-50/40'
+                                  : isMultiTask
+                                    ? 'bg-indigo-50/30'
+                                    : ''
+                              } ${isMultiTask && idx === 0 ? 'border-t-2 border-t-slate-500' : ''}`}
+                              style={
+                                entry.isOutOfTown
+                                  ? { backgroundColor: '#f0f9ff' }
+                                  : isMultiTask
+                                    ? { backgroundColor: '#eef2ff' }
+                                    : undefined
+                              }
                             >
-                              <td className="py-3 px-3 font-semibold text-slate-900 whitespace-nowrap">
-                                {entry.date}
+                              <td
+                                className={`py-3 px-3 font-mono font-bold text-black whitespace-nowrap ${
+                                  isMultiTask ? 'border-l-4 border-l-indigo-700' : ''
+                                }`}
+                                style={isMultiTask ? { borderLeftWidth: '4px', borderLeftColor: '#4338ca', color: '#000000' } : { color: '#000000' }}
+                              >
+                                <span className={`block ${isMultiTask && idx > 0 ? 'text-slate-900 text-xs font-semibold' : 'text-black font-bold'}`} style={{ color: '#000000' }}>
+                                  {isMultiTask && idx > 0 ? `↳ ${entry.date}` : entry.date}
+                                </span>
+                                {isMultiTask && (
+                                  <span
+                                    className="inline-block mt-1 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider border border-indigo-500 bg-indigo-100 text-indigo-950"
+                                    style={{ backgroundColor: '#e0e7ff', borderColor: '#6366f1', color: '#1e1b4b' }}
+                                  >
+                                    Job {idx + 1} of {jobCount}
+                                  </span>
+                                )}
                               </td>
                               <td className="py-3 px-3">
-                                <p className="font-semibold text-slate-800 break-words">
+                                <p className="font-bold text-black break-words text-[13px]" style={{ color: '#000000' }}>
                                   {entry.project}
                                   {entry.isOvertime && (
-                                    <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 ring-1 ring-inset ring-amber-600/20 uppercase tracking-wider print:bg-slate-100 print:text-black shrink-0">
+                                    <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-950 border border-amber-500 uppercase tracking-wider print:bg-slate-100 print:text-black shrink-0" style={{ color: '#78350f', borderColor: '#d97706', backgroundColor: '#fef3c7' }}>
                                       Overtime
                                     </span>
                                   )}
                                   {entry.isOutOfTown && (
                                     <span
-                                      className="ml-2 inline-flex items-center rounded bg-sky-100 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-900 border border-sky-600 uppercase tracking-wider shrink-0"
-                                      style={{ backgroundColor: '#e0f2fe', borderColor: '#0284c7', color: '#0c4a6e' }}
+                                      className="ml-2 inline-flex items-center rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-950 border border-sky-700 uppercase tracking-wider shrink-0"
+                                      style={{ backgroundColor: '#e0f2fe', borderColor: '#0369a1', color: '#082f49' }}
                                     >
                                       OUT OF TOWN
                                     </span>
                                   )}
                                 </p>
-                                <p className="text-[10px] text-slate-500">Where: {entry.locationName}</p>
+                                <p className="text-[11px] font-semibold text-slate-900" style={{ color: '#0f172a' }}>Where: {entry.locationName}</p>
                                 {entry.notes && (
-                                  <p className="text-[10px] text-slate-400 italic mt-1 break-words leading-relaxed">{entry.notes}</p>
+                                  <p className="text-[11px] text-slate-800 italic mt-1 break-words leading-relaxed" style={{ color: '#1e293b' }}>{entry.notes}</p>
                                 )}
                               </td>
-                              <td className="py-3 px-3 text-slate-600">
-                                <div className="font-medium">{entry.startTime} – {entry.endTime}</div>
-                                <div className="text-[10px] text-slate-400 font-mono">break: {entry.breakMinutes}m</div>
+                              <td className="py-3 px-3 text-black font-mono" style={{ color: '#000000' }}>
+                                <div className="font-bold text-[13px]">{entry.startTime} – {entry.endTime}</div>
+                                <div className="text-[11px] text-slate-900 font-mono font-semibold" style={{ color: '#0f172a' }}>break: {entry.breakMinutes}m</div>
                               </td>
-                              <td className={`py-3 px-3 text-right font-mono font-semibold text-xs ${entry.isOvertime ? 'text-amber-600' : 'text-slate-800'}`}>
+                              <td className={`py-3 px-3 text-right font-mono font-extrabold text-sm ${entry.isOvertime ? 'text-amber-950' : 'text-black'}`} style={{ color: entry.isOvertime ? '#78350f' : '#000000' }}>
                                 {entry.totalHours} hrs
                               </td>
                             </tr>
@@ -4067,12 +4077,24 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
 
                           if (isMultiTask) {
                             rows.push(
-                              <tr key={`day-total-${dateStr}`} className="bg-blue-50/70 border-b-2 border-slate-300 font-bold">
-                                <td colSpan={3} className="py-2 px-3 text-right text-slate-700 uppercase tracking-wider text-[10px] font-mono">
-                                  Day Total ({dateStr}):
+                              <tr
+                                key={`day-total-${dateStr}`}
+                                data-day-total-row="true"
+                                data-day-date={dateStr}
+                                data-job-count={String(jobCount)}
+                                data-day-total-hours={Number(dayTotal.toFixed(2)).toFixed(2)}
+                                className="bg-indigo-100/90 border-b-2 border-slate-600 font-extrabold"
+                                style={{ backgroundColor: '#e0e7ff', color: '#1e1b4b' }}
+                              >
+                                <td
+                                  colSpan={3}
+                                  className="py-2 px-3 text-right text-indigo-950 uppercase tracking-wider text-[11px] font-mono border-l-4 border-l-indigo-700"
+                                  style={{ color: '#1e1b4b', borderLeftWidth: '4px', borderLeftColor: '#4338ca' }}
+                                >
+                                  Day Total ({dateStr} • {jobCount} Jobs):
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-blue-700 text-xs font-extrabold">
-                                  Day Total: {Number(dayTotal.toFixed(2))}h
+                                <td className="py-2 px-3 text-right font-mono text-indigo-950 text-[13.5px] font-black" style={{ color: '#1e1b4b' }}>
+                                  {Number(dayTotal.toFixed(2)).toFixed(2)} hrs
                                 </td>
                               </tr>
                             );
@@ -4086,23 +4108,75 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                 </div>
 
                 {/* Three Specific Hourly Categories at the End of the Report */}
-                <div className="mt-6 border-t border-slate-200 pt-6 mb-8 print-border-slate-200 print-avoid-break">
-                  <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-3">Pay Period Hours Breakdown</h4>
-                  <div className="grid grid-cols-3 gap-4 border border-slate-200 rounded-xl p-4 bg-slate-50 print-bg-slate-50 print-border-slate-200">
-                    <div className="border-r border-slate-200 pr-4 print-border-slate-200">
-                      <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider block">Regular Hours</span>
-                      <span className="text-base font-bold text-slate-900 font-mono">{reportHoursSummary.regular} hrs</span>
+                <div className="mt-6 border-t border-slate-400 pt-6 mb-8 print-border-slate-200 print-avoid-break">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-black mb-3" style={{ color: '#000000' }}>Pay Period Hours Breakdown</h4>
+                  <div className="grid grid-cols-3 gap-4 border border-slate-400 rounded-xl p-4 bg-slate-50 print-bg-slate-50 print-border-slate-200">
+                    <div className="border-r border-slate-300 pr-4 print-border-slate-200">
+                      <span className="text-[10.5px] font-extrabold text-slate-900 uppercase tracking-wider block" style={{ color: '#0f172a' }}>Regular Hours</span>
+                      <span className="text-lg font-black text-black font-mono" style={{ color: '#000000' }}>{reportHoursSummary.regular} hrs</span>
                     </div>
-                    <div className="border-r border-slate-200 px-4 print-border-slate-200">
-                      <span className="text-[9px] font-semibold text-amber-700 uppercase tracking-wider block">Overtime Hours</span>
-                      <span className="text-base font-bold text-amber-700 font-mono">{reportHoursSummary.overtime} hrs</span>
+                    <div className="border-r border-slate-300 px-4 print-border-slate-200">
+                      <span className="text-[10.5px] font-extrabold text-amber-950 uppercase tracking-wider block" style={{ color: '#78350f' }}>Overtime Hours</span>
+                      <span className="text-lg font-black text-amber-950 font-mono" style={{ color: '#78350f' }}>{reportHoursSummary.overtime} hrs</span>
                     </div>
                     <div className="pl-4">
-                      <span className="text-[9px] font-semibold text-blue-700 uppercase tracking-wider block">Total Time</span>
-                      <span className="text-base font-bold text-blue-700 font-mono">{reportHoursSummary.total} hrs</span>
+                      <span className="text-[10.5px] font-extrabold text-blue-950 uppercase tracking-wider block" style={{ color: '#172554' }}>Total Time</span>
+                      <span className="text-lg font-black text-blue-950 font-mono" style={{ color: '#172554' }}>{reportHoursSummary.total} hrs</span>
                     </div>
                   </div>
                 </div>
+
+                {showPdfPreview.entries.some(e => e.isOutOfTown) && (() => {
+                  const enrichedForOot = ensureEntriesWithOvertime(showPdfPreview.entries);
+                  const ootEntries = [...enrichedForOot.filter(e => e.isOutOfTown)].sort(compareTimesheetEntriesEarlierFirst);
+                  const ootHours = Number(ootEntries.reduce((sum, e) => sum + (e.totalHours || 0), 0).toFixed(2));
+                  const ootOtHours = Number(ootEntries.reduce((sum, e) => sum + (e.overtimeHours || 0), 0).toFixed(2));
+                  const hasOotOt = ootOtHours > 0;
+                  const ootDates = Array.from(new Set(ootEntries.map(e => e.date))).join(', ');
+                  return (
+                    <div
+                      data-out-of-town-summary="true"
+                      data-out-of-town-hours={ootHours.toFixed(2)}
+                      data-out-of-town-dates={ootDates}
+                      data-out-of-town-overtime-hours={hasOotOt ? ootOtHours.toFixed(2) : undefined}
+                      className="mb-6 p-3.5 rounded-xl border-2 border-sky-700 bg-sky-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] print-avoid-break"
+                      style={{ backgroundColor: '#f0f9ff', borderColor: '#0369a1', color: '#082f49' }}
+                    >
+                      <div>
+                        <span className="font-extrabold uppercase tracking-wider block text-[11px]" style={{ color: '#082f49' }}>
+                          Out of Town Work Confirmation
+                        </span>
+                        <span className="font-semibold" style={{ color: '#082f49' }}>
+                          Out-of-town shift dates: <strong className="font-mono font-extrabold">{ootDates}</strong>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                        <div className="text-left sm:text-right">
+                          <span className="block text-[10px] font-extrabold uppercase tracking-wider" style={{ color: '#082f49' }}>
+                            Out of Town Total
+                          </span>
+                          <span className="font-mono font-black text-base" style={{ color: '#082f49' }}>
+                            {ootHours.toFixed(2)} hrs ({ootEntries.length} shift{ootEntries.length > 1 ? 's' : ''})
+                          </span>
+                        </div>
+                        {hasOotOt && (
+                          <div
+                            data-out-of-town-overtime-box="true"
+                            className="px-3 py-1.5 rounded-md border-2 border-amber-600 bg-amber-50 text-left sm:text-right"
+                            style={{ backgroundColor: '#fef3c7', borderColor: '#d97706', color: '#78350f' }}
+                          >
+                            <span className="block text-[10px] font-extrabold uppercase tracking-wider" style={{ color: '#78350f' }}>
+                              Out of Town Overtime Total
+                            </span>
+                            <span className="font-mono font-black text-base" style={{ color: '#78350f' }}>
+                              {ootOtHours.toFixed(2)} hrs
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Comments & Carry Over Hours Section */}
                 <ReportCommentsCarryOverSection
@@ -4111,19 +4185,19 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                 />
 
                 {/* Signature Blocks */}
-                <div className="grid grid-cols-2 gap-12 pt-12 border-t border-slate-200 mt-12 text-xs print-border-slate-200 print-avoid-break">
+                <div className="grid grid-cols-2 gap-12 pt-12 border-t border-slate-300 mt-12 text-[13px] print-border-slate-200 print-avoid-break">
                   <div>
-                    <div className="border-b border-slate-400 h-12" />
-                    <p className="mt-2 text-slate-500 font-medium">Employee Signature / Date</p>
+                    <div className="border-b border-black h-12" />
+                    <p className="mt-2 text-black font-bold" style={{ color: '#000000' }}>Employee Signature / Date</p>
                   </div>
                   <div>
-                    <div className="border-b border-slate-400 h-12" />
-                    <p className="mt-2 text-slate-500 font-medium">Supervisor Sign-off / Date</p>
+                    <div className="border-b border-black h-12" />
+                    <p className="mt-2 text-black font-bold" style={{ color: '#000000' }}>Supervisor Sign-off / Date</p>
                   </div>
                 </div>
 
                 {/* System Compliance Disclaimer */}
-                <div className="mt-12 text-[10px] leading-relaxed text-slate-400 border-t border-slate-100 pt-6 print-border-slate-200 print-avoid-break">
+                <div className="mt-12 text-[11px] leading-relaxed text-slate-900 border-t border-slate-300 pt-6 print-border-slate-200 print-avoid-break" style={{ color: '#0f172a' }}>
                   <strong>System Integrity Disclaimer:</strong> This timesheet report was compiled from decentralized client logs, cryptographically matched via biometrics, and verified with optional GPS positioning metrics. GDPR non-disclosure and privacy constraints prevent third-party logging without manual explicit supervisor synchronization, preserving compliance with global ISO-27001 data integrity standards.
                 </div>
 

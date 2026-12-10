@@ -173,7 +173,7 @@ html.dark h6 {
   color: #f8fafc;
 }
 
-/* Print Sheet & Job Report Modal Contrast Guard: strictly force dark text on white backgrounds */
+/* Print Sheet & Job Report Modal Contrast Guard: strictly force crisp dark text on white backgrounds */
 .print-sheet,
 .print-sheet table,
 .print-sheet th,
@@ -182,6 +182,21 @@ html.dark h6 {
 #payperiod-printout table,
 #payperiod-printout th,
 #payperiod-printout td {
+  color: #000000 !important;
+}
+
+.print-sheet .text-slate-400,
+.print-sheet .text-slate-500,
+.print-sheet .text-slate-600,
+.print-sheet .text-slate-700,
+.print-sheet .text-slate-800,
+.print-sheet .text-slate-900,
+#payperiod-printout .text-slate-400,
+#payperiod-printout .text-slate-500,
+#payperiod-printout .text-slate-600,
+#payperiod-printout .text-slate-700,
+#payperiod-printout .text-slate-800,
+#payperiod-printout .text-slate-900 {
   color: #0f172a !important;
 }
 
@@ -191,14 +206,14 @@ html.dark .print-sheet .font-mono,
 html.dark #payperiod-printout .font-mono,
 html:not(.dark) .print-sheet .font-mono,
 html:not(.dark) #payperiod-printout .font-mono {
-  color: #0f172a !important;
+  color: #000000 !important;
 }
 
 html.dark .print-sheet table td,
 html.dark .print-sheet table th,
 html.dark #payperiod-printout table td,
 html.dark #payperiod-printout table th {
-  color: #0f172a !important;
+  color: #000000 !important;
 }
 
 html.dark .print-sheet h1,
@@ -209,7 +224,7 @@ html.dark .print-sheet h3,
 html.dark #payperiod-printout h3,
 html.dark .print-sheet h4,
 html.dark #payperiod-printout h4 {
-  color: #0f172a !important;
+  color: #000000 !important;
 }
 
 /* Badge and tone overrides inside print sheets */
@@ -225,13 +240,13 @@ html.dark #payperiod-printout .text-amber-900,
 #payperiod-printout .text-amber-900,
 .print-sheet .text-amber-800,
 #payperiod-printout .text-amber-800 {
-  color: #9a3412 !important;
+  color: #78350f !important;
 }
 html.dark .print-sheet .text-amber-950,
 html.dark #payperiod-printout .text-amber-950,
 .print-sheet .text-amber-950,
 #payperiod-printout .text-amber-950 {
-  color: #78350f !important;
+  color: #451a03 !important;
 }
 
 .print-sheet .bg-amber-50,
@@ -458,26 +473,29 @@ html[data-compact-ui="true"] #account-page-view {
     margin: 0 !important;
     box-shadow: none !important;
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     border-radius: 0 !important;
-    font-size: 11px !important;
-    line-height: 1.4 !important;
+    font-size: 13px !important;
+    line-height: 1.42 !important;
   }
 
   #payperiod-printout h1 {
-    font-size: 18px !important;
-    margin-bottom: 2px !important;
+    font-size: 22px !important;
+    color: #000000 !important;
+    margin-bottom: 4px !important;
   }
 
   #payperiod-printout h2, 
   #payperiod-printout h3 {
-    font-size: 13px !important;
+    font-size: 15px !important;
+    color: #000000 !important;
     margin-top: 8px !important;
     margin-bottom: 4px !important;
   }
 
   #payperiod-printout h4 {
-    font-size: 11px !important;
+    font-size: 12.5px !important;
+    color: #000000 !important;
     margin-top: 8px !important;
     margin-bottom: 4px !important;
   }
@@ -487,39 +505,60 @@ html[data-compact-ui="true"] #account-page-view {
   #payperiod-printout div,
   #payperiod-printout td,
   #payperiod-printout th {
-    font-size: 10px !important;
+    font-size: 11.5px !important;
   }
 
   #payperiod-printout table th {
-    font-size: 9px !important;
-    font-weight: 700 !important;
+    font-size: 11px !important;
+    font-weight: 800 !important;
+    color: #000000 !important;
     padding: 6px 8px !important;
-    background-color: #f1f5f9 !important;
-    border-bottom: 1px solid #cbd5e1 !important;
+    background-color: #e2e8f0 !important;
+    border-bottom: 1.5px solid #475569 !important;
   }
 
   #payperiod-printout table td {
+    font-size: 11.5px !important;
+    color: #000000 !important;
     padding: 6px 8px !important;
   }
 
   #payperiod-printout .text-xs {
-    font-size: 9px !important;
+    font-size: 11.5px !important;
   }
 
-  #payperiod-printout .text-[10px] {
-    font-size: 8px !important;
-  }
-
-  #payperiod-printout .text-[9px] {
-    font-size: 7.5px !important;
-  }
-
-  #payperiod-printout .text-lg {
+  #payperiod-printout .text-sm {
     font-size: 13px !important;
   }
 
+  #payperiod-printout .text-\[13px\] {
+    font-size: 12.5px !important;
+  }
+
+  #payperiod-printout .text-\[10px\] {
+    font-size: 10px !important;
+  }
+
+  #payperiod-printout .text-\[9px\],
+  #payperiod-printout .text-\[8\.5px\] {
+    font-size: 9px !important;
+  }
+
+  #payperiod-printout .text-lg {
+    font-size: 16px !important;
+  }
+
+  #payperiod-printout .text-xl {
+    font-size: 18px !important;
+  }
+
   #payperiod-printout .text-base {
-    font-size: 11px !important;
+    font-size: 14px !important;
+  }
+
+  #payperiod-printout .font-mono {
+    color: #000000 !important;
+    font-weight: 700 !important;
   }
 
   /* Compact spacing for print layout */
