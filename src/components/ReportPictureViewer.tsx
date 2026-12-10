@@ -119,7 +119,7 @@ export const ReportPictureViewer: React.FC<ReportPictureViewerProps> = ({
     if (activeFormat === 'picture' && !capturedImage && !isGenerating && !generateError) {
       const timer = setTimeout(() => {
         generateImageFromDom();
-      }, 120);
+      }, 320);
       return () => clearTimeout(timer);
     }
   }, [activeFormat, capturedImage, isGenerating, generateError, generateImageFromDom]);

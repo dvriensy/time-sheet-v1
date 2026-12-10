@@ -12,7 +12,7 @@ import {
   Activity, Coffee, ChevronDown, ChevronRight, ChevronLeft, CheckCircle2, 
   PlusCircle, ShieldAlert, Landmark, HelpCircle, ArrowRight, User, Trash2,
   CalendarDays, Check, X, AlertTriangle, Bell, Lock, Edit, Inbox, Printer,
-  Calendar, ExternalLink, RefreshCw, Eye, ShieldCheck, Download, Maximize2
+  Calendar, ExternalLink, RefreshCw, Eye, ShieldCheck, Download, Maximize2, ClipboardList, Pencil
 } from 'lucide-react';
 import { 
   getAllUsers, 
@@ -34,6 +34,7 @@ import {
   getSubmittedTimesheets,
   respondToSubmittedTimesheet,
   deleteSubmittedTimesheet,
+  updateSubmittedTimesheetReportMeta,
   syncUserToFirestore,
   syncActiveSessionToFirestore,
   syncTimeOffRequestToFirestore,
@@ -47,6 +48,7 @@ import WorkDispatchChat from './WorkDispatchChat';
 import JobTimeSheetPrintout from './JobTimeSheetPrintout';
 import PrintPreviewZoomContainer from './PrintPreviewZoomContainer';
 import ReportPictureViewer from './ReportPictureViewer';
+import ReportCommentsCarryOverSection from './ReportCommentsCarryOverSection';
 
 interface ManagerViewProps {
   currentUser: UserAccount;
@@ -75,8 +77,20 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
   const [popupCalDate, setPopupCalDate] = useState<Date | null>(null);
   const [selectedManagerPrint, setSelectedManagerPrint] = useState<SubmittedTimesheet | null>(null);
   const [managerPrintMode, setManagerPrintMode] = useState<'job_timesheet' | 'summary'>('job_timesheet');
+  const [managerReportComments, setManagerReportComments] = useState<string>('');
+  const [managerReportCarryOver, setManagerReportCarryOver] = useState<string>('');
+  const [showManagerNotesEditor, setShowManagerNotesEditor] = useState<boolean>(false);
   const [selectedManagerFlhaEntry, setSelectedManagerFlhaEntry] = useState<TimesheetEntry | null>(null);
   const [mobileFitWidth, setMobileFitWidth] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (!selectedManagerPrint) return;
+    setManagerReportComments(selectedManagerPrint.comments || '');
+    setManagerReportCarryOver(
+      selectedManagerPrint.carryOverHours !== undefined ? String(selectedManagerPrint.carryOverHours) : ''
+    );
+    setShowManagerNotesEditor(false);
+  }, [selectedManagerPrint?.id]);
 
   useEffect(() => {
     if (activeReplyRequest) {
@@ -3163,6 +3177,114 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
               </div>
             </div>
 
+            {/* Comments & Carry Over Hours Input Bar (Hidden on print) */}
+            <div className="w-full max-w-4xl mx-auto mb-2.5 print:hidden">
+              <div className="rounded-xl border border-main-border bg-card-bg px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ClipboardList className="h-4 w-4 text-blue-500 shrink-0" />
+                    <span className="text-xs font-semibold text-main-text">Comments &amp; Carry Over Hours</span>
+                    {(managerReportCarryOver.trim() !== '' || managerReportComments.trim() !== '') && (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 text-[11px] font-medium text-blue-400 truncate max-w-[240px] sm:max-w-[360px]">
+                        {managerReportCarryOver.trim() !== '' && (
+                          <span className="font-mono font-bold">Carry Over: {managerReportCarryOver} hrs</span>
+                        )}
+                        {managerReportCarryOver.trim() !== '' && managerReportComments.trim() !== '' && <span>•</span>}
+                        {managerReportComments.trim() !== '' && <span className="truncate">Comments added</span>}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(() => {
+                      const parsedCarry =
+                        managerReportCarryOver.trim() !== '' && !Number.isNaN(Number(managerReportCarryOver))
+                          ? Number(Number(managerReportCarryOver).toFixed(2))
+                          : undefined;
+                      const origCarry = selectedManagerPrint.carryOverHours;
+                      const origComments = (selectedManagerPrint.comments || '').trim();
+                      const isDirty = origComments !== managerReportComments.trim() || origCarry !== parsedCarry;
+                      if (!isDirty) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = updateSubmittedTimesheetReportMeta(
+                              selectedManagerPrint.id,
+                              managerReportComments,
+                              parsedCarry
+                            );
+                            if (updated) {
+                              setSelectedManagerPrint(updated);
+                              refreshSubmittedTimesheets();
+                              setSuccessMessage('Updated comments & carry over hours on this submission.');
+                              setTimeout(() => setSuccessMessage(null), 3000);
+                            }
+                          }}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer"
+                        >
+                          Save Changes
+                        </button>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setShowManagerNotesEditor(prev => !prev)}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg border border-main-border bg-app-bg hover:bg-input-bg text-xs font-semibold text-main-text transition cursor-pointer flex items-center gap-1"
+                    >
+                      <Pencil className="h-3 w-3 text-blue-500" />
+                      <span>{showManagerNotesEditor ? 'Done' : (managerReportComments.trim() || managerReportCarryOver.trim() ? 'Edit' : 'Add')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showManagerNotesEditor && (
+                  <div className="mt-2.5 pt-2.5 border-t border-main-border grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-1">
+                      <label htmlFor="manager-report-carry-over-input" className="block text-[11px] font-semibold text-muted-text mb-1">
+                        Carry Over Hours
+                      </label>
+                      <input
+                        id="manager-report-carry-over-input"
+                        type="number"
+                        step="0.25"
+                        placeholder="e.g. 4.5"
+                        value={managerReportCarryOver}
+                        onChange={(e) => setManagerReportCarryOver(e.target.value)}
+                        className="w-full rounded-lg border border-main-border bg-input-bg px-2.5 py-1.5 text-xs font-mono text-main-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="manager-report-comments-input" className="block text-[11px] font-semibold text-muted-text">
+                          Report Comments
+                        </label>
+                        {(managerReportComments.trim() !== '' || managerReportCarryOver.trim() !== '') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManagerReportComments('');
+                              setManagerReportCarryOver('');
+                            }}
+                            className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="manager-report-comments-input"
+                        rows={2}
+                        placeholder="Add supervisor notes, carry over details, or payroll comments..."
+                        value={managerReportComments}
+                        onChange={(e) => setManagerReportComments(e.target.value)}
+                        className="w-full rounded-lg border border-main-border bg-input-bg px-2.5 py-1.5 text-xs text-main-text focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Report Viewer with Picture (Messenger) & PDF Modes */}
             <ReportPictureViewer
               reportElementId="payperiod-printout"
@@ -3175,7 +3297,7 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                 })()
               }
               dateRange={`${selectedManagerPrint.startDate} to ${selectedManagerPrint.endDate}`}
-              captureKey={`${managerPrintMode}_${selectedManagerPrint.id}_${selectedManagerPrint.entries?.length || 0}_${(selectedManagerPrint.entries || []).filter(e => e.isOutOfTown).length}`}
+              captureKey={`${managerPrintMode}_${selectedManagerPrint.id}_${selectedManagerPrint.entries?.length || 0}_${(selectedManagerPrint.entries || []).filter(e => e.isOutOfTown).length}_${managerReportCarryOver}_${managerReportComments}`}
               onPrint={() => window.print()}
               onClose={() => setSelectedManagerPrint(null)}
             >
@@ -3190,6 +3312,8 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                     }
                     dateRange={`${selectedManagerPrint.startDate} to ${selectedManagerPrint.endDate}`}
                     entries={selectedManagerPrint.entries || []}
+                    comments={managerReportComments}
+                    carryOverHours={managerReportCarryOver}
                   />
                 ) : (
                   <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-slate-950 p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black">
@@ -3336,6 +3460,12 @@ export default function ManagerView({ currentUser, isMobileView = false, onLogin
                     </tbody>
                   </table>
                 </div>
+
+                {/* Comments & Carry Over Hours Section */}
+                <ReportCommentsCarryOverSection
+                  comments={managerReportComments}
+                  carryOverHours={managerReportCarryOver}
+                />
 
                 {/* Signature and Verification lines */}
                 <div className="mt-8 pt-8 border-t border-slate-300 grid grid-cols-2 gap-8 print-border-slate-200 print-avoid-break">

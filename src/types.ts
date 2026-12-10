@@ -110,6 +110,8 @@ export interface SubmittedTimesheet {
   submittedAt: string; // ISO string
   status: 'submitted' | 'approved' | 'rejected';
   entries: TimesheetEntry[];
+  comments?: string;
+  carryOverHours?: number;
 }
 
 export interface DispatchReply {

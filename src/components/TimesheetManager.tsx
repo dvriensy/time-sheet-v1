@@ -35,7 +35,10 @@ import {
   splitShiftIntoRegularAndOvertime,
   splitExistingTimesheetEntry,
   SplitShiftResult,
-  formatMinutesToHHMM
+  formatMinutesToHHMM,
+  getPayPeriodReportMeta,
+  savePayPeriodReportMeta,
+  updateSubmittedTimesheetReportMeta
 } from '../utils/storage';
 import { db } from '../lib/firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -43,6 +46,7 @@ import { TimesheetEntry, FutureShift, SubmittedTimesheet } from '../types';
 import JobTimeSheetPrintout from './JobTimeSheetPrintout';
 import PrintPreviewZoomContainer from './PrintPreviewZoomContainer';
 import ReportPictureViewer from './ReportPictureViewer';
+import ReportCommentsCarryOverSection from './ReportCommentsCarryOverSection';
 import GoogleCalendarSyncCard from './GoogleCalendarSyncCard';
 import { subscribeCalendarState } from '../services/googleCalendar';
 import { getAlbertaHoliday } from '../utils/albertaHolidays';
@@ -212,6 +216,9 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
   const [editingEntry, setEditingEntry] = useState<TimesheetEntry | null>(null);
   const [showPdfPreview, setShowPdfPreview] = useState<PayPeriodGroup | null>(null);
   const [printTemplateMode, setPrintTemplateMode] = useState<'job_timesheet' | 'summary'>('job_timesheet');
+  const [reportComments, setReportComments] = useState<string>('');
+  const [reportCarryOverHours, setReportCarryOverHours] = useState<string>('');
+  const [showReportNotesEditor, setShowReportNotesEditor] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -256,13 +263,20 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
         overtime += entry.overtimeHours;
       });
 
+      const parsedCarryOver =
+        reportCarryOverHours.trim() !== '' && !Number.isNaN(Number(reportCarryOverHours))
+          ? Number(reportCarryOverHours)
+          : undefined;
+
       addSubmittedTimesheet(
         period.start,
         period.end,
         Number(total.toFixed(2)),
         Number(regular.toFixed(2)),
         Number(overtime.toFixed(2)),
-        enriched
+        enriched,
+        reportComments,
+        parsedCarryOver
       );
       setSubmitSuccess("Timesheet successfully submitted to the manager's inbox!");
       setTimeout(() => setSubmitSuccess(null), 4000);
@@ -285,6 +299,25 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
   const [inboxFilter, setInboxFilter] = useState<'all' | 'pending'>('pending');
 
   const user = useMemo(() => getCurrentUser(), []);
+
+  // Load saved comments & carry over hours whenever a pay period PDF preview opens
+  useEffect(() => {
+    if (!showPdfPreview) return;
+    const uname = user?.username || 'user';
+    const savedLocal = getPayPeriodReportMeta(uname, showPdfPreview.start, showPdfPreview.end);
+    const submissionId = `sub_${uname}_${showPdfPreview.start}_${showPdfPreview.end}`;
+    const activeSubmission = submittedTimesheets.find(s => s.id === submissionId);
+
+    const initialComments = savedLocal.comments || activeSubmission?.comments || '';
+    const initialCarryOver =
+      savedLocal.carryOverHours !== ''
+        ? savedLocal.carryOverHours
+        : (activeSubmission?.carryOverHours !== undefined ? String(activeSubmission.carryOverHours) : '');
+
+    setReportComments(initialComments);
+    setReportCarryOverHours(initialCarryOver);
+    setShowReportNotesEditor(false);
+  }, [showPdfPreview?.start, showPdfPreview?.end]);
 
   useEffect(() => {
     const loadShiftsAndTimeOff = () => {
@@ -3770,6 +3803,129 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
               </motion.div>
             )}
 
+            {/* Comments & Carry Over Hours Input Bar (Hidden on print) */}
+            <div className="w-full max-w-4xl mx-auto mb-2.5 print:hidden">
+              <div className="rounded-xl border border-main-border bg-card-bg px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ClipboardList className="h-4 w-4 text-blue-500 shrink-0" />
+                    <span className="text-xs font-semibold text-main-text">Comments &amp; Carry Over Hours</span>
+                    {(reportCarryOverHours.trim() !== '' || reportComments.trim() !== '') && (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 text-[11px] font-medium text-blue-400 truncate max-w-[240px] sm:max-w-[360px]">
+                        {reportCarryOverHours.trim() !== '' && (
+                          <span className="font-mono font-bold">
+                            Carry Over: {reportCarryOverHours} hrs
+                          </span>
+                        )}
+                        {reportCarryOverHours.trim() !== '' && reportComments.trim() !== '' && <span>•</span>}
+                        {reportComments.trim() !== '' && <span className="truncate">Comments added</span>}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(() => {
+                      const submissionId = `sub_${user?.username || ''}_${showPdfPreview.start}_${showPdfPreview.end}`;
+                      const activeSubmission = submittedTimesheets.find(s => s.id === submissionId);
+                      if (!activeSubmission) return null;
+                      const parsedCarry =
+                        reportCarryOverHours.trim() !== '' && !Number.isNaN(Number(reportCarryOverHours))
+                          ? Number(Number(reportCarryOverHours).toFixed(2))
+                          : undefined;
+                      const subCarry = activeSubmission.carryOverHours;
+                      const subComments = (activeSubmission.comments || '').trim();
+                      const isDirty = subComments !== reportComments.trim() || subCarry !== parsedCarry;
+                      if (!isDirty) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSubmittedTimesheetReportMeta(activeSubmission.id, reportComments, parsedCarry);
+                            setSubmitSuccess('Saved comments & carry over hours to your submitted report.');
+                            setTimeout(() => setSubmitSuccess(null), 3000);
+                          }}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer"
+                        >
+                          Save to Submission
+                        </button>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setShowReportNotesEditor(prev => !prev)}
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg border border-main-border bg-app-bg hover:bg-input-bg text-xs font-semibold text-main-text transition cursor-pointer flex items-center gap-1"
+                    >
+                      <Pencil className="h-3 w-3 text-blue-500" />
+                      <span>{showReportNotesEditor ? 'Done' : (reportComments.trim() || reportCarryOverHours.trim() ? 'Edit' : 'Add')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showReportNotesEditor && (
+                  <div className="mt-2.5 pt-2.5 border-t border-main-border grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-1">
+                      <label htmlFor="report-carry-over-input" className="block text-[11px] font-semibold text-muted-text mb-1">
+                        Carry Over Hours
+                      </label>
+                      <input
+                        id="report-carry-over-input"
+                        type="number"
+                        step="0.25"
+                        placeholder="e.g. 4.5"
+                        value={reportCarryOverHours}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReportCarryOverHours(val);
+                          savePayPeriodReportMeta(user?.username || 'user', showPdfPreview.start, showPdfPreview.end, {
+                            comments: reportComments,
+                            carryOverHours: val
+                          });
+                        }}
+                        className="w-full rounded-lg border border-main-border bg-input-bg px-2.5 py-1.5 text-xs font-mono text-main-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="report-comments-input" className="block text-[11px] font-semibold text-muted-text">
+                          Report Comments
+                        </label>
+                        {(reportComments.trim() !== '' || reportCarryOverHours.trim() !== '') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportComments('');
+                              setReportCarryOverHours('');
+                              savePayPeriodReportMeta(user?.username || 'user', showPdfPreview.start, showPdfPreview.end, {
+                                comments: '',
+                                carryOverHours: ''
+                              });
+                            }}
+                            className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="report-comments-input"
+                        rows={2}
+                        placeholder="Add comments, carry over details, or payroll notes for this PDF report..."
+                        value={reportComments}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReportComments(val);
+                          savePayPeriodReportMeta(user?.username || 'user', showPdfPreview.start, showPdfPreview.end, {
+                            comments: val,
+                            carryOverHours: reportCarryOverHours
+                          });
+                        }}
+                        className="w-full rounded-lg border border-main-border bg-input-bg px-2.5 py-1.5 text-xs text-main-text focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Report Viewer with Picture (Messenger) & PDF Modes */}
             <ReportPictureViewer
               reportElementId="payperiod-printout"
@@ -3777,7 +3933,7 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
               reportTitle="Pay Period Timesheet Report"
               employeeName={getCurrentUser()?.fullName || getCurrentUser()?.username || 'Employee'}
               dateRange={`${showPdfPreview.start} to ${showPdfPreview.end}`}
-              captureKey={`${printTemplateMode}_${showPdfPreview.start}_${showPdfPreview.end}_${showPdfPreview.entries.length}_${showPdfPreview.entries.filter(e => e.isOutOfTown).length}`}
+              captureKey={`${printTemplateMode}_${showPdfPreview.start}_${showPdfPreview.end}_${showPdfPreview.entries.length}_${showPdfPreview.entries.filter(e => e.isOutOfTown).length}_${reportCarryOverHours}_${reportComments}`}
               onPrint={() => window.print()}
               onClose={() => setShowPdfPreview(null)}
             >
@@ -3787,6 +3943,8 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                     employeeName={getCurrentUser()?.fullName || getCurrentUser()?.username || 'Employee'}
                     dateRange={`${showPdfPreview.start} to ${showPdfPreview.end}`}
                     entries={showPdfPreview.entries}
+                    comments={reportComments}
+                    carryOverHours={reportCarryOverHours}
                   />
                 ) : (
                   <div id="payperiod-printout" className="print-sheet w-full max-w-4xl mx-auto bg-white text-slate-950 p-4 sm:p-8 md:p-12 rounded-2xl shadow-2xl print:shadow-none print:p-0 print:m-0 print:bg-white print:text-black">
@@ -3945,6 +4103,12 @@ export default function TimesheetManager({ entries, onRefreshEntries, privacyMod
                     </div>
                   </div>
                 </div>
+
+                {/* Comments & Carry Over Hours Section */}
+                <ReportCommentsCarryOverSection
+                  comments={reportComments}
+                  carryOverHours={reportCarryOverHours}
+                />
 
                 {/* Signature Blocks */}
                 <div className="grid grid-cols-2 gap-12 pt-12 border-t border-slate-200 mt-12 text-xs print-border-slate-200 print-avoid-break">

@@ -121,7 +121,9 @@
         "overtimeHours": { "type": "number" },
         "submittedAt": { "type": "string" },
         "status": { "type": "string", "enum": ["submitted", "approved", "rejected"] },
-        "entries": { "type": "array" }
+        "entries": { "type": "array" },
+        "comments": { "type": "string" },
+        "carryOverHours": { "type": "number" }
       },
       "required": ["id", "username", "fullName", "startDate", "endDate", "totalHours", "regularHours", "overtimeHours", "submittedAt", "status", "entries"]
     },

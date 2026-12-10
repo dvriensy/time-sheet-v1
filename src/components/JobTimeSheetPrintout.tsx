@@ -1,10 +1,13 @@
 import React from 'react';
 import { TimesheetEntry } from '../types';
+import ReportCommentsCarryOverSection from './ReportCommentsCarryOverSection';
 
 interface JobTimeSheetPrintoutProps {
   employeeName: string;
   dateRange: string;
   entries: TimesheetEntry[];
+  comments?: string;
+  carryOverHours?: number | string;
   footerCopyright?: string;
   version?: string;
 }
@@ -13,6 +16,8 @@ export const JobTimeSheetPrintout: React.FC<JobTimeSheetPrintoutProps> = ({
   employeeName,
   dateRange,
   entries,
+  comments,
+  carryOverHours,
   footerCopyright = '© 2013 www.double-entry-bookkeeping.com',
   version = 'v 1.0'
 }) => {
@@ -281,6 +286,12 @@ export const JobTimeSheetPrintout: React.FC<JobTimeSheetPrintoutProps> = ({
           </div>
         </div>
       )}
+
+      {/* COMMENTS & CARRY OVER HOURS SECTION */}
+      <ReportCommentsCarryOverSection
+        comments={comments}
+        carryOverHours={carryOverHours}
+      />
 
       {/* SIGNATURES SECTION */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6 pt-6 sm:pt-12 pb-4 sm:pb-6 px-1 sm:px-4">

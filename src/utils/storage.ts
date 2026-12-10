@@ -2548,6 +2548,56 @@ export function deleteFutureShift(id: string): boolean {
   return true;
 }
 
+// Pay Period Report Comments & Carry Over Hours helpers (per user & pay period)
+export interface PayPeriodReportMeta {
+  comments: string;
+  carryOverHours: string;
+}
+
+const KEY_PAY_PERIOD_REPORT_META = 'timesheets_tracker_pay_period_report_meta';
+
+export function getPayPeriodReportMeta(
+  username: string,
+  startDate: string,
+  endDate: string
+): PayPeriodReportMeta {
+  try {
+    const raw = localStorage.getItem(KEY_PAY_PERIOD_REPORT_META);
+    if (!raw) return { comments: '', carryOverHours: '' };
+    const all = JSON.parse(raw) as Record<string, PayPeriodReportMeta>;
+    const key = `${username}_${startDate}_${endDate}`;
+    return all[key] || { comments: '', carryOverHours: '' };
+  } catch {
+    return { comments: '', carryOverHours: '' };
+  }
+}
+
+export function savePayPeriodReportMeta(
+  username: string,
+  startDate: string,
+  endDate: string,
+  meta: PayPeriodReportMeta
+): void {
+  try {
+    const raw = localStorage.getItem(KEY_PAY_PERIOD_REPORT_META);
+    const all: Record<string, PayPeriodReportMeta> = raw ? JSON.parse(raw) : {};
+    const key = `${username}_${startDate}_${endDate}`;
+    const trimmedComments = meta.comments;
+    const trimmedCarryOver = meta.carryOverHours;
+    if (!trimmedComments.trim() && !trimmedCarryOver.trim()) {
+      delete all[key];
+    } else {
+      all[key] = {
+        comments: trimmedComments,
+        carryOverHours: trimmedCarryOver
+      };
+    }
+    safeSetItem(KEY_PAY_PERIOD_REPORT_META, JSON.stringify(all));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // Submitted Timesheets API helpers
 export function getSubmittedTimesheets(): SubmittedTimesheet[] {
   const raw = localStorage.getItem(KEY_SUBMITTED_TIMESHEETS);
@@ -2560,7 +2610,9 @@ export function addSubmittedTimesheet(
   totalHours: number,
   regularHours: number,
   overtimeHours: number,
-  entries: TimesheetEntry[]
+  entries: TimesheetEntry[],
+  comments?: string,
+  carryOverHours?: number
 ): SubmittedTimesheet | null {
   const username = localStorage.getItem(KEY_CURRENT_USER);
   if (!username) return null;
@@ -2568,6 +2620,12 @@ export function addSubmittedTimesheet(
   const users = getAllUsers();
   const foundUser = users.find(u => u.username === username);
   const fullName = foundUser ? foundUser.fullName : username;
+
+  const trimmedComments = comments?.trim();
+  const validCarryOver =
+    typeof carryOverHours === 'number' && !Number.isNaN(carryOverHours)
+      ? Number(carryOverHours.toFixed(2))
+      : undefined;
 
   const submissions = getSubmittedTimesheets();
   const newSubmission: SubmittedTimesheet = {
@@ -2581,7 +2639,9 @@ export function addSubmittedTimesheet(
     overtimeHours,
     submittedAt: new Date().toISOString(),
     status: 'submitted',
-    entries
+    entries,
+    ...(trimmedComments ? { comments: trimmedComments } : {}),
+    ...(validCarryOver !== undefined ? { carryOverHours: validCarryOver } : {})
   };
 
   const filtered = submissions.filter(s => s.id !== newSubmission.id);
@@ -2600,6 +2660,36 @@ export function addSubmittedTimesheet(
   
   window.dispatchEvent(new Event('storage-sync'));
   return newSubmission;
+}
+
+export function updateSubmittedTimesheetReportMeta(
+  id: string,
+  comments: string,
+  carryOverHours?: number
+): SubmittedTimesheet | null {
+  const submissions = getSubmittedTimesheets();
+  const index = submissions.findIndex(s => s.id === id);
+  if (index === -1) return null;
+
+  const updated: SubmittedTimesheet = { ...submissions[index] };
+  const trimmedComments = comments.trim();
+  if (trimmedComments) {
+    updated.comments = trimmedComments;
+  } else {
+    delete updated.comments;
+  }
+
+  if (typeof carryOverHours === 'number' && !Number.isNaN(carryOverHours)) {
+    updated.carryOverHours = Number(carryOverHours.toFixed(2));
+  } else {
+    delete updated.carryOverHours;
+  }
+
+  submissions[index] = updated;
+  safeSetItem(KEY_SUBMITTED_TIMESHEETS, JSON.stringify(submissions));
+  syncSubmittedTimesheetToFirestore(updated);
+  window.dispatchEvent(new Event('storage-sync'));
+  return updated;
 }
 
 export function respondToSubmittedTimesheet(id: string, status: 'approved' | 'rejected'): boolean {

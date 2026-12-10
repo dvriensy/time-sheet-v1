@@ -342,6 +342,33 @@ async function captureViaDirectCanvas2D(
   const outOfTownCount = rowsData.filter(r => r.isOutOfTown).length;
   const hasOutOfTownBanner = !!element.querySelector('[data-out-of-town-banner="true"]') || outOfTownCount > 0;
 
+  const commentsSectionEl = element.querySelector('[data-comments-carryover-section="true"]');
+  const carryOverText = commentsSectionEl?.getAttribute('data-carry-over-hours')?.trim() || '';
+  const commentsText = commentsSectionEl?.getAttribute('data-report-comments')?.trim() || '';
+
+  // Estimate wrapped comment lines for dynamic height
+  const commentLines: string[] = [];
+  if (commentsText) {
+    const maxCharsPerLine = 74;
+    commentsText.split(/\r?\n/).forEach((paragraph) => {
+      const words = paragraph.trim().split(/\s+/);
+      let currentLine = '';
+      words.forEach((word) => {
+        if (!currentLine) {
+          currentLine = word;
+        } else if ((currentLine + ' ' + word).length <= maxCharsPerLine) {
+          currentLine += ' ' + word;
+        } else {
+          commentLines.push(currentLine);
+          currentLine = word;
+        }
+      });
+      if (currentLine) commentLines.push(currentLine);
+    });
+  }
+  const commentsBoxLines = Math.max(2, commentLines.length);
+  const commentsSectionH = 56 + commentsBoxLines * 16 + 22;
+
   // Ensure up to 14 rows for consistent professional sheet height
   const MIN_ROWS = 14;
   const totalRowsCount = Math.max(MIN_ROWS, rowsData.length);
@@ -355,7 +382,7 @@ async function captureViaDirectCanvas2D(
   const cardsH = 90;
   const signaturesH = 90;
   const footerH = 45;
-  const height = topHeaderH + outOfTownBannerH + tableHeaderH + totalRowsCount * rowH + totalsH + cardsH + signaturesH + footerH + 40;
+  const height = topHeaderH + outOfTownBannerH + tableHeaderH + totalRowsCount * rowH + totalsH + cardsH + commentsSectionH + signaturesH + footerH + 40;
 
   const canvas = document.createElement('canvas');
   canvas.width = width * 2;
@@ -655,7 +682,84 @@ async function captureViaDirectCanvas2D(
   ctx.font = 'bold 16px monospace';
   ctx.fillText(`${grandTotalStr} hrs`, tableX + (cardW + 12) * 2 + cardW / 2, curY + 48);
 
-  curY += cardH + 40;
+  curY += cardH + 20;
+
+  // COMMENTS & CARRY OVER HOURS SECTION
+  const secH = 44 + commentsBoxLines * 16;
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1;
+  ctx.fillRect(tableX, curY, tableW, secH);
+  ctx.strokeRect(tableX, curY, tableW, secH);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('COMMENTS & CARRY OVER HOURS', tableX + 12, curY + 18);
+
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(tableX + 12, curY + 25);
+  ctx.lineTo(tableX + tableW - 12, curY + 25);
+  ctx.stroke();
+
+  const carryBoxW = 175;
+  const commentsBoxX = tableX + carryBoxW + 22;
+  const commentsBoxW = tableW - carryBoxW - 34;
+  const innerBoxH = secH - 42;
+
+  // Carry Over Hours Box
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.fillRect(tableX + 12, curY + 32, carryBoxW, innerBoxH);
+  ctx.strokeRect(tableX + 12, curY + 32, carryBoxW, innerBoxH);
+
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.fillText('CARRY OVER HOURS', tableX + 20, curY + 46);
+
+  if (carryOverText) {
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(carryOverText, tableX + 20, curY + 66);
+  } else {
+    ctx.strokeStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(tableX + 20, curY + 68);
+    ctx.lineTo(tableX + carryBoxW - 18, curY + 68);
+    ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.font = '10px monospace';
+    ctx.fillText('hrs', tableX + carryBoxW - 12, curY + 68);
+  }
+
+  // Comments Box
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.fillRect(commentsBoxX, curY + 32, commentsBoxW, innerBoxH);
+  ctx.strokeRect(commentsBoxX, curY + 32, commentsBoxW, innerBoxH);
+
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.fillText('COMMENTS / NOTES', commentsBoxX + 10, curY + 46);
+
+  if (commentLines.length > 0) {
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    commentLines.forEach((line, idx) => {
+      ctx.fillText(line, commentsBoxX + 10, curY + 64 + idx * 16);
+    });
+  } else {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(commentsBoxX + 10, curY + 62);
+    ctx.lineTo(commentsBoxX + commentsBoxW - 10, curY + 62);
+    ctx.moveTo(commentsBoxX + 10, curY + 78);
+    ctx.lineTo(commentsBoxX + commentsBoxW - 10, curY + 78);
+    ctx.stroke();
+  }
+
+  curY += secH + 34;
 
   // SIGNATURES
   ctx.strokeStyle = '#0f172a';
